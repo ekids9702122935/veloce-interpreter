@@ -149,7 +149,10 @@ impl SessionHandle {
 
     /// Speak the "AI interpreter" notice once per session when outgoing dubbing is on.
     pub fn maybe_announce(&self, cfg: &EngineConfig) {
-        if !(cfg.outgoing_dubbing_enabled && cfg.disclosure_enabled && cfg.capture_mic_enabled) {
+        if !(cfg.outgoing_dubbing_enabled
+            && (cfg.disclosure_enabled || cfg.cloned_voice_possible())
+            && cfg.capture_mic_enabled)
+        {
             return;
         }
         let Some(q) = &self.outgoing_q else { return };

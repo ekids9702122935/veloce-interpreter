@@ -57,6 +57,8 @@ export interface EngineConfig {
   dub_fallback_original: boolean;
   dub_max_backlog_ms: number;
   dub_first_audio_timeout_ms: number;
+  use_cloned_voice: boolean;
+  cloned_voice_id: string;
   auto_copilot_on_question: boolean;
   copilot_mode: 'interview' | 'meeting';
 }
@@ -191,6 +193,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   dub_fallback_original: true,
   dub_max_backlog_ms: 6000,
   dub_first_audio_timeout_ms: 4000,
+  use_cloned_voice: false,
+  cloned_voice_id: '',
   auto_copilot_on_question: true,
   copilot_mode: 'interview',
 };

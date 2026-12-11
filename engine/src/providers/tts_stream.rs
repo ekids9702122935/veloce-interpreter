@@ -120,7 +120,7 @@ async fn send_with_timeout(
     Ok(resp)
 }
 
-fn cartesia_lang(target_lang: &str) -> &'static str {
+pub fn cartesia_lang(target_lang: &str) -> &'static str {
     let l = target_lang.to_lowercase();
     for code in [
         "zh", "ja", "ko", "fr", "de", "es", "pt", "it", "nl", "pl", "ru", "sv", "tr", "hi",
@@ -143,7 +143,9 @@ async fn stream_cartesia(
     if cfg.cartesia_api_key.trim().is_empty() {
         return Err(anyhow!("Cartesia API key is not configured"));
     }
-    let vid = if cfg.cartesia_voice_id.trim().is_empty() {
+    let vid = if cfg.use_cloned_voice && !cfg.cloned_voice_id.trim().is_empty() {
+        cfg.cloned_voice_id.trim()
+    } else if cfg.cartesia_voice_id.trim().is_empty() {
         "a0e99841-438c-4a64-b679-ae501e7d6091"
     } else {
         cfg.cartesia_voice_id.trim()

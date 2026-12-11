@@ -320,7 +320,12 @@ async fn run_job(
     events: &broadcast::Sender<EngineEvent>,
     generation: &Arc<AtomicU64>,
 ) {
-    let cfg = &job.cfg;
+    // The cloned voice is the user's own: it is never used to speak other people's words.
+    let mut cfg_owned = job.cfg.clone();
+    if direction == "incoming" {
+        cfg_owned.use_cloned_voice = false;
+    }
+    let cfg = &cfg_owned;
     let timeout = Duration::from_millis(cfg.dub_first_audio_timeout_ms.clamp(1000, 20_000));
 
     let mut chain: Vec<String> = vec![cfg.tts_provider.clone()];
@@ -488,6 +493,20 @@ mod tests {
         assert_eq!(disclosure_text(&cfg), "Custom line.");
         assert!(builtin_disclosure("en-US").starts_with("Heads up"));
         assert!(builtin_disclosure("zh-CN").contains("实时"));
+    }
+
+    #[test]
+    fn cloned_voice_forces_the_disclosure_and_needs_cartesia() {
+        let mut cfg = EngineConfig::with_defaults();
+        cfg.use_cloned_voice = true;
+        cfg.cloned_voice_id = "abc".into();
+        cfg.tts_provider = "gemini".into();
+        assert!(!cfg.cloned_voice_possible());
+        cfg.tts_fallback_provider = "cartesia".into();
+        assert!(cfg.cloned_voice_possible());
+        cfg.tts_provider = "cartesia".into();
+        cfg.cloned_voice_id = "  ".into();
+        assert!(!cfg.cloned_voice_possible());
     }
 
     #[test]

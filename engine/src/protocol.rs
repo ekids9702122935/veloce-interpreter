@@ -92,6 +92,13 @@ pub struct EngineConfig {
     #[serde(default = "default_dub_timeout_ms")]
     pub dub_first_audio_timeout_ms: u64,
 
+    /// Speak with the user's own cloned voice (Cartesia). Only for the outgoing direction.
+    #[serde(default)]
+    pub use_cloned_voice: bool,
+    /// Provider-side id of the cloned voice. Veloce never keeps the recording itself.
+    #[serde(default)]
+    pub cloned_voice_id: String,
+
     pub auto_copilot_on_question: bool,
     pub copilot_mode: String, // "interview" | "meeting"
 }
@@ -129,6 +136,14 @@ fn default_gemini_live_model() -> String {
 }
 
 impl EngineConfig {
+    /// True when a cloned voice may be spoken by the configured Cartesia provider (main or fallback).
+    /// While this is true the "AI interpreter" notice cannot be switched off.
+    pub fn cloned_voice_possible(&self) -> bool {
+        self.use_cloned_voice
+            && !self.cloned_voice_id.trim().is_empty()
+            && (self.tts_provider == "cartesia" || self.tts_fallback_provider == "cartesia")
+    }
+
     pub fn with_defaults() -> Self {
         Self {
             source_lang: "en".into(),
@@ -179,6 +194,8 @@ impl EngineConfig {
             dub_fallback_original: true,
             dub_max_backlog_ms: default_dub_backlog_ms(),
             dub_first_audio_timeout_ms: default_dub_timeout_ms(),
+            use_cloned_voice: false,
+            cloned_voice_id: String::new(),
             auto_copilot_on_question: true,
             copilot_mode: "interview".into(),
         }
@@ -304,6 +321,19 @@ pub enum ClientCommand {
     },
     /// Interrupt: drop everything queued for the virtual mic and the headphones.
     ClearDubbing,
+    /// Start recording the microphone for voice cloning (audio stays in memory only).
+    VoiceRecordStart,
+    VoiceRecordCancel,
+    /// Stop recording and, with the user's consent, create a cloned voice from the clip.
+    VoiceRecordStop {
+        /// The user confirmed this is their own voice and read the consent statement.
+        consent: bool,
+        /// Language the clip was spoken in (ISO code such as "zh-TW").
+        language: String,
+    },
+    DeleteClonedVoice {
+        voice_id: String,
+    },
     /// Play a tone into the virtual mic and listen on its capture side to prove the route works.
     TestVirtualMic,
 }
@@ -366,6 +396,19 @@ pub enum EngineEvent {
         direction: String,
         state: String, // "synthesizing" | "playing" | "idle" | "error" | "fallback_original" | "dropped" | "cleared"
         text: Option<String>,
+    },
+    VoiceRecordLevel {
+        level: f32,
+        seconds: f32,
+    },
+    VoiceCloneResult {
+        /// "clone" | "delete"
+        action: String,
+        ok: bool,
+        /// "ok" | "no_consent" | "too_short" | "no_key" | "not_recording" | "error"
+        code: String,
+        voice_id: Option<String>,
+        detail: Option<String>,
     },
     VirtualMicStatus {
         active: bool,

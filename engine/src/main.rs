@@ -38,6 +38,7 @@ struct AppState {
     history: Arc<RwLock<VecDeque<TranscriptEntry>>>,
     live_context: Arc<RwLock<LiveContextState>>,
     session: Mutex<Option<SessionHandle>>,
+    recorder: Mutex<Option<crate::audio::voice_recorder::VoiceRecorder>>,
     http: reqwest::Client,
     events_tx: broadcast::Sender<EngineEvent>,
 }
@@ -96,6 +97,7 @@ async fn main() -> Result<()> {
         history: Arc::new(RwLock::new(VecDeque::with_capacity(48))),
         live_context: Arc::new(RwLock::new(LiveContextState::default())),
         session: Mutex::new(None),
+        recorder: Mutex::new(None),
         http,
         events_tx,
     });
@@ -175,6 +177,16 @@ async fn handle_ws_client(stream: tokio::net::TcpStream, state: Arc<AppState>) -
 
     writer.abort();
     Ok(())
+}
+
+fn clone_event(action: &str, ok: bool, code: &str, voice_id: Option<String>, detail: Option<String>) -> EngineEvent {
+    EngineEvent::VoiceCloneResult {
+        action: action.into(),
+        ok,
+        code: code.into(),
+        voice_id,
+        detail,
+    }
 }
 
 async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
@@ -467,6 +479,99 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
                         });
                     }
                 }
+            });
+        }
+        ClientCommand::VoiceRecordStart => {
+            let mut guard = state.recorder.lock().await;
+            if guard.is_some() {
+                return;
+            }
+            let dev = state.config.read().await.mic_device.clone();
+            match tokio::task::spawn_blocking(move || {
+                crate::audio::voice_recorder::VoiceRecorder::start(dev)
+            })
+            .await
+            {
+                Ok(Ok(rec)) => *guard = Some(rec),
+                Ok(Err(e)) => {
+                    let _ = state.events_tx.send(clone_event("clone", false, "error", None, Some(e.to_string())));
+                    return;
+                }
+                Err(_) => return,
+            }
+            drop(guard);
+            // Level meter for the recording UI, until the recorder is stopped or cancelled.
+            let st = state.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    let guard = st.recorder.lock().await;
+                    let Some(rec) = guard.as_ref() else { break };
+                    let (level, seconds) = rec.meter();
+                    let _ = st.events_tx.send(EngineEvent::VoiceRecordLevel { level, seconds });
+                    if rec.elapsed_secs() > crate::audio::voice_recorder::MAX_SECONDS as f32 + 1.0 {
+                        break;
+                    }
+                }
+            });
+        }
+        ClientCommand::VoiceRecordCancel => {
+            state.recorder.lock().await.take();
+        }
+        ClientCommand::VoiceRecordStop { consent, language } => {
+            let rec = state.recorder.lock().await.take();
+            let events = state.events_tx.clone();
+            let Some(rec) = rec else {
+                let _ = events.send(clone_event("clone", false, "not_recording", None, None));
+                return;
+            };
+            let cfg = state.config.read().await.clone();
+            let http = state.http.clone();
+            tokio::spawn(async move {
+                if !consent {
+                    drop(rec);
+                    let _ = events.send(clone_event("clone", false, "no_consent", None, None));
+                    return;
+                }
+                if cfg.cartesia_api_key.trim().is_empty() {
+                    drop(rec);
+                    let _ = events.send(clone_event("clone", false, "no_key", None, None));
+                    return;
+                }
+                let (wav, secs) = tokio::task::spawn_blocking(move || rec.finish_wav())
+                    .await
+                    .unwrap_or_default();
+                if secs < 8.0 {
+                    let _ = events.send(clone_event("clone", false, "too_short", None, None));
+                    return;
+                }
+                let lang = crate::providers::tts_stream::cartesia_lang(&language);
+                let name = format!("Veloce voice {}", Utc::now().format("%Y-%m-%d"));
+                // The recording is moved into the request and dropped afterwards; only the id is kept.
+                match crate::providers::cartesia::clone_voice(&http, &cfg.cartesia_api_key, wav, lang, &name).await {
+                    Ok(id) => {
+                        let _ = events.send(clone_event("clone", true, "ok", Some(id), None));
+                    }
+                    Err(e) => {
+                        let _ = events.send(clone_event("clone", false, "error", None, Some(e.to_string())));
+                    }
+                }
+            });
+        }
+        ClientCommand::DeleteClonedVoice { voice_id } => {
+            let key = state.config.read().await.cartesia_api_key.clone();
+            let http = state.http.clone();
+            let events = state.events_tx.clone();
+            tokio::spawn(async move {
+                let evt = if key.trim().is_empty() {
+                    clone_event("delete", false, "no_key", None, None)
+                } else {
+                    match crate::providers::cartesia::delete_voice(&http, &key, &voice_id).await {
+                        Ok(()) => clone_event("delete", true, "ok", Some(voice_id), None),
+                        Err(e) => clone_event("delete", false, "error", Some(voice_id), Some(e.to_string())),
+                    }
+                };
+                let _ = events.send(evt);
             });
         }
         ClientCommand::ClearDubbing => {

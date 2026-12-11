@@ -104,6 +104,8 @@ interface AppState {
   dubbingLatency: DubbingLatency | null;
   latencyHistory: number[];
   vmicTest: VirtualMicTest | null;
+  voiceRecording: { active: boolean; level: number; seconds: number };
+  voiceClone: { pending: boolean; action: string; code: string; detail: string | null } | null;
   providerTests: Record<string, ProviderTestStatus>;
   pendingReviews: Record<string, (res: { report?: MeetingReviewReport; error?: string }) => void>;
 
@@ -140,6 +142,11 @@ interface AppState {
   testProvider: (provider: string) => void;
   speakTest: (direction: 'incoming' | 'outgoing', text: string) => void;
   clearDubbing: () => void;
+  startVoiceRecord: () => void;
+  cancelVoiceRecord: () => void;
+  finishVoiceRecord: (consent: boolean, language: string) => void;
+  deleteClonedVoice: () => void;
+  forgetClonedVoice: () => Promise<void>;
   testVirtualMic: () => void;
   requestReview: (
     meetingId: string,
@@ -271,6 +278,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   dubbingLatency: null,
   latencyHistory: [],
   vmicTest: null,
+  voiceRecording: { active: false, level: 0, seconds: 0 },
+  voiceClone: null,
   providerTests: {},
   pendingReviews: {},
 
@@ -526,6 +535,41 @@ export const useAppStore = create<AppState>((set, get) => ({
                   text: tEngine((msg.text as string | undefined) ?? undefined) || undefined,
                 },
               });
+            } else if (kind === 'voice_record_level') {
+              set((prev) =>
+                prev.voiceRecording.active
+                  ? {
+                      voiceRecording: {
+                        active: true,
+                        level: Number(msg.level ?? 0),
+                        seconds: Number(msg.seconds ?? 0),
+                      },
+                    }
+                  : {},
+              );
+            } else if (kind === 'voice_clone_result') {
+              const action = String(msg.action ?? '');
+              const ok = Boolean(msg.ok);
+              set({
+                voiceRecording: { active: false, level: 0, seconds: 0 },
+                voiceClone: {
+                  pending: false,
+                  action,
+                  code: String(msg.code ?? ''),
+                  detail: (msg.detail as string | null) ?? null,
+                },
+              });
+              const id = (msg.voice_id as string | null) ?? '';
+              if (action === 'clone' && ok && id) {
+                // Keep only the provider-side id; the recording itself never leaves memory.
+                void get().updateConfig({
+                  cloned_voice_id: id,
+                  use_cloned_voice: true,
+                  disclosure_enabled: true,
+                });
+              } else if (action === 'delete' && ok) {
+                void get().updateConfig({ cloned_voice_id: '', use_cloned_voice: false });
+              }
             } else if (kind === 'virtual_mic_status') {
               set({
                 virtualMicStatus: {
@@ -832,6 +876,40 @@ export const useAppStore = create<AppState>((set, get) => ({
       sendWs({ type: 'update_config', config: cfg });
     }
     sendWs({ type: 'speak_test', direction, text });
+  },
+
+  startVoiceRecord: () => {
+    set({
+      voiceClone: null,
+      voiceRecording: { active: true, level: 0, seconds: 0 },
+    });
+    sendWs({ type: 'update_config', config: get().config });
+    sendWs({ type: 'voice_record_start' });
+  },
+
+  cancelVoiceRecord: () => {
+    set({ voiceRecording: { active: false, level: 0, seconds: 0 } });
+    sendWs({ type: 'voice_record_cancel' });
+  },
+
+  finishVoiceRecord: (consent, language) => {
+    set({
+      voiceRecording: { active: false, level: 0, seconds: 0 },
+      voiceClone: { pending: true, action: 'clone', code: '', detail: null },
+    });
+    sendWs({ type: 'voice_record_stop', consent, language });
+  },
+
+  deleteClonedVoice: () => {
+    const id = get().config?.cloned_voice_id;
+    if (!id) return;
+    set({ voiceClone: { pending: true, action: 'delete', code: '', detail: null } });
+    sendWs({ type: 'delete_cloned_voice', voice_id: id });
+  },
+
+  forgetClonedVoice: async () => {
+    set({ voiceClone: null });
+    await get().updateConfig({ cloned_voice_id: '', use_cloned_voice: false });
   },
 
   clearDubbing: () => {

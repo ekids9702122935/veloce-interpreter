@@ -77,6 +77,7 @@ export function DubbingPanel() {
     engineState,
   } = useAppStore();
   if (!config) return null;
+  const clonedActive = config.use_cloned_voice && config.cloned_voice_id.trim() !== '';
 
   const candidates = outputs.filter((d) => d.is_virtual_cable);
   const effective = config.virtual_mic_device || candidates[0]?.name || null;
@@ -313,12 +314,18 @@ export function DubbingPanel() {
             </div>
             <input
               type="checkbox"
-              checked={config.disclosure_enabled}
+              checked={config.disclosure_enabled || clonedActive}
+              disabled={clonedActive}
               onChange={(e) => void updateConfig({ disclosure_enabled: e.target.checked })}
               className="mt-0.5 accent-cyan-500"
             />
           </label>
-          {config.disclosure_enabled && (
+          {clonedActive && (
+            <div className="text-[10px] text-amber-300">
+              {tr('使用複製聲音時，AI 口譯告知無法關閉。')}
+            </div>
+          )}
+          {(config.disclosure_enabled || clonedActive) && (
             <input
               key={config.disclosure_text}
               defaultValue={config.disclosure_text}
@@ -396,6 +403,8 @@ export function DubbingPanel() {
         </div>
       </div>
 
+      <VoiceCloneCard />
+
       <div className="rounded-xl border border-white/10 bg-slate-950/60 p-3.5 text-xs">
         <div className="mb-2 font-semibold text-slate-100">{tr('延遲儀表（我說完 → 對方聽到）')}</div>
         {dubbingLatency ? (
@@ -423,6 +432,179 @@ function Metric({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg bg-slate-900 p-2.5">
       <div className="text-[10px] text-slate-400">{label}</div>
       <div className="text-base font-bold text-cyan-200">{value}</div>
+    </div>
+  );
+}
+
+const CONSENT_TEXT: Record<string, string> = {
+  'zh-TW': '我同意使用我的聲音建立 AI 語音。這是我自己的聲音，只用於我自己的會議翻譯。',
+  'zh-CN': '我同意使用我的声音创建 AI 语音。这是我自己的声音，只用于我自己的会议翻译。',
+  en: 'I agree to create an AI voice from my own voice. This is my own voice, and I will only use it for my own meeting translation.',
+  ja: '私は自分の声を使って AI 音声を作成することに同意します。これは私自身の声であり、自分の会議の翻訳にのみ使用します。',
+  ko: '저는 제 목소리로 AI 음성을 만드는 것에 동의합니다. 이것은 제 목소리이며, 제 회의 번역에만 사용하겠습니다.',
+  es: 'Acepto crear una voz de IA a partir de mi propia voz. Esta es mi voz y solo la usaré para la traducción de mis propias reuniones.',
+};
+
+function consentFor(lang: string): string {
+  if (CONSENT_TEXT[lang]) return CONSENT_TEXT[lang];
+  const base = lang.split('-')[0];
+  return CONSENT_TEXT[base] ?? CONSENT_TEXT.en;
+}
+
+/** Clone the user's own voice so the meeting hears the translation in it. Own voice only, with consent. */
+function VoiceCloneCard() {
+  const {
+    config,
+    updateConfig,
+    voiceRecording,
+    voiceClone,
+    startVoiceRecord,
+    cancelVoiceRecord,
+    finishVoiceRecord,
+    deleteClonedVoice,
+    forgetClonedVoice,
+  } = useAppStore();
+  const [agreed, setAgreed] = React.useState(false);
+  if (!config) return null;
+
+  const hasVoice = config.cloned_voice_id.trim() !== '';
+  const statement = consentFor(config.user_lang);
+  const enoughSeconds = voiceRecording.seconds >= 10;
+  const noKey = config.cartesia_api_key.trim() === '';
+
+  const resultText = (): { bad: boolean; text: string } | null => {
+    if (!voiceClone || voiceClone.pending) return null;
+    switch (voiceClone.code) {
+      case 'ok':
+        return voiceClone.action === 'clone'
+          ? { bad: false, text: tr('聲音已建立，之後對方聽到的翻譯會是你的聲音。') }
+          : { bad: false, text: tr('已在 Cartesia 刪除這個聲音，Veloce 也已移除紀錄。') };
+      case 'no_consent':
+        return { bad: true, text: tr('需要勾選同意聲明才能建立聲音。') };
+      case 'too_short':
+        return { bad: true, text: tr('錄音太短（至少約 10 秒），請再錄一次。') };
+      case 'no_key':
+        return { bad: true, text: tr('請先在設定填入 Cartesia API 金鑰。') };
+      default:
+        return { bad: true, text: tr('失敗：{0}', [voiceClone.detail ?? voiceClone.code]) };
+    }
+  };
+  const result = resultText();
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-white/10 bg-slate-950/60 p-3.5 text-xs">
+      <div className="font-semibold text-slate-100">{tr('我的聲音（聲音複製，選用）')}</div>
+      <div className="text-[11px] text-slate-400">
+        {tr('用 Cartesia 複製你自己的聲音，讓對方聽到的翻譯是你的聲音。只能複製你自己的聲音；錄音直接上傳給 Cartesia，Veloce 只保存聲音 ID，不會把錄音存到硬碟。使用時請遵守 Cartesia 的服務條款與當地法規。')}
+      </div>
+
+      {hasVoice ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-200">
+              {tr('已建立聲音（ID 結尾 {0}）', [config.cloned_voice_id.slice(-6)])}
+            </span>
+            <label className="flex cursor-pointer items-center gap-2">
+              <span>{tr('代發聲使用我的聲音')}</span>
+              <input
+                type="checkbox"
+                checked={config.use_cloned_voice}
+                onChange={(e) =>
+                  void updateConfig({
+                    use_cloned_voice: e.target.checked,
+                    ...(e.target.checked ? { disclosure_enabled: true } : {}),
+                  })
+                }
+                className="accent-cyan-500"
+              />
+            </label>
+          </div>
+          {config.use_cloned_voice && config.tts_provider !== 'cartesia' && (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 p-2 text-amber-200">
+              <span>{tr('複製的聲音只有在語音合成供應商是 Cartesia 時才會生效。')}</span>
+              <button className={btn} onClick={() => void updateConfig({ tts_provider: 'cartesia' })}>
+                {tr('改用 Cartesia')}
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              className={btn + ' text-rose-200'}
+              disabled={voiceClone?.pending}
+              onClick={() => {
+                if (window.confirm(tr('要刪除你的複製聲音嗎？會同時在 Cartesia 刪除，無法復原。'))) {
+                  deleteClonedVoice();
+                }
+              }}
+            >
+              {voiceClone?.pending ? tr('處理中…') : tr('刪除我的複製聲音')}
+            </button>
+            {voiceClone?.action === 'delete' && voiceClone.code === 'error' && (
+              <button className={btn} onClick={() => void forgetClonedVoice()}>
+                {tr('只移除本機紀錄')}
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="flex cursor-pointer items-start gap-2">
+            <input
+              type="checkbox"
+              checked={agreed}
+              disabled={voiceRecording.active}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="mt-0.5 accent-cyan-500"
+            />
+            <span>{tr('這是我自己的聲音，我同意用它建立 AI 語音，只用於我自己的會議翻譯。')}</span>
+          </label>
+          <div className="rounded-lg bg-slate-900 p-2.5 text-slate-200">
+            <div className="mb-1 text-[10px] text-slate-400">{tr('錄音時請先念出這段聲明，再自然地多說幾句（總共約 10 到 30 秒）：')}</div>
+            {statement}
+          </div>
+          {noKey && (
+            <div className="text-amber-300">{tr('請先在設定填入 Cartesia API 金鑰。')}</div>
+          )}
+          {voiceRecording.active ? (
+            <div className="space-y-2">
+              <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-rose-400 transition-all duration-100"
+                  style={{ width: `${Math.min(100, voiceRecording.level * 400)}%` }}
+                />
+              </div>
+              <div className="text-slate-300">
+                {tr('錄音中… {0} 秒', [voiceRecording.seconds.toFixed(0)])}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  className={btn + ' bg-emerald-600/40'}
+                  disabled={!enoughSeconds}
+                  onClick={() => finishVoiceRecord(agreed, config.user_lang)}
+                >
+                  {tr('完成並建立聲音')}
+                </button>
+                <button className={btn} onClick={cancelVoiceRecord}>
+                  {tr('取消（不上傳）')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              className={btn + ' bg-cyan-600/40'}
+              disabled={!agreed || noKey || voiceClone?.pending}
+              onClick={startVoiceRecord}
+            >
+              {voiceClone?.pending ? tr('上傳中…') : tr('開始錄音')}
+            </button>
+          )}
+        </>
+      )}
+      {result && (
+        <div className={`rounded-lg p-2.5 ${result.bad ? 'bg-rose-500/10 text-rose-200' : 'bg-emerald-500/10 text-emerald-200'}`}>
+          {result.text}
+        </div>
+      )}
     </div>
   );
 }

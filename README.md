@@ -125,6 +125,10 @@ Veloce can turn your voice into translated speech and feed it to Zoom, Meet or T
 
 Text-to-speech uses Gemini or Cartesia streaming (OpenAI's `gpt-4o-mini-tts` retires on 2027-01-06). The latency meter in the card shows the time from the end of your sentence to the first translated sound. If speech synthesis fails entirely, your own voice is let through for a few seconds instead of silence.
 
+#### Using your own voice (optional voice cloning)
+
+In the voice dubbing card, **My voice** can clone your own voice with Cartesia so others hear the translation in your voice. Safeguards built in: you can only record yourself, you must tick a consent statement and read it aloud at the start of the recording, the recording goes straight from memory to Cartesia (nothing is saved to disk) and Veloce stores only the voice ID, the AI interpreter notice cannot be turned off while the cloned voice is in use, the cloned voice is never used for other people's speech, and **Delete my cloned voice** removes it at Cartesia as well. Cloning requires a Cartesia API key. Follow Cartesia's terms of service and the laws where you and your participants are; never clone someone else's voice.
+
 ## Troubleshooting
 
 - **A key test fails / "rejected this API key"**: re-copy the key without spaces and check you chose the matching provider. AssemblyAI reports a bad key right after connecting.
