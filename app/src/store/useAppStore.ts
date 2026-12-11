@@ -24,6 +24,23 @@ export type ReplyStance =
   | 'buy_time'
   | 'example';
 
+export interface DubbingLatency {
+  speechToAudioMs: number | null;
+  ttsFirstAudioMs: number;
+  backlogMs: number;
+  provider: string;
+}
+
+export interface VirtualMicTest {
+  pending: boolean;
+  ok: boolean;
+  code: string;
+  device: string | null;
+  pairedInput: string | null;
+  peak: number;
+  detail: string | null;
+}
+
 export interface QaItem {
   id: string;
   question: string;
@@ -83,6 +100,10 @@ interface AppState {
   qaItems: QaItem[];
 
   dubbingStatus: { direction: string; state: string; text?: string } | null;
+  virtualMicStatus: { active: boolean; device: string | null; code: string; detail: string | null } | null;
+  dubbingLatency: DubbingLatency | null;
+  latencyHistory: number[];
+  vmicTest: VirtualMicTest | null;
   providerTests: Record<string, ProviderTestStatus>;
   pendingReviews: Record<string, (res: { report?: MeetingReviewReport; error?: string }) => void>;
 
@@ -118,6 +139,8 @@ interface AppState {
   triggerCopilot: (customQuestion?: string) => Promise<void>;
   testProvider: (provider: string) => void;
   speakTest: (direction: 'incoming' | 'outgoing', text: string) => void;
+  clearDubbing: () => void;
+  testVirtualMic: () => void;
   requestReview: (
     meetingId: string,
     utterances: TranscriptEntry[],
@@ -244,6 +267,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   qaItems: [],
 
   dubbingStatus: null,
+  virtualMicStatus: null,
+  dubbingLatency: null,
+  latencyHistory: [],
+  vmicTest: null,
   providerTests: {},
   pendingReviews: {},
 
@@ -497,6 +524,41 @@ export const useAppStore = create<AppState>((set, get) => ({
                   direction: String(msg.direction),
                   state: String(msg.state),
                   text: tEngine((msg.text as string | undefined) ?? undefined) || undefined,
+                },
+              });
+            } else if (kind === 'virtual_mic_status') {
+              set({
+                virtualMicStatus: {
+                  active: Boolean(msg.active),
+                  device: (msg.device as string | null) ?? null,
+                  code: String(msg.code ?? ''),
+                  detail: (msg.detail as string | null) ?? null,
+                },
+              });
+            } else if (kind === 'dubbing_latency') {
+              if (msg.direction === 'outgoing') {
+                const total = (msg.speech_to_audio_ms as number | null) ?? null;
+                set((prev) => ({
+                  dubbingLatency: {
+                    speechToAudioMs: total,
+                    ttsFirstAudioMs: Number(msg.tts_first_audio_ms ?? 0),
+                    backlogMs: Number(msg.backlog_ms ?? 0),
+                    provider: String(msg.provider ?? ''),
+                  },
+                  latencyHistory:
+                    total === null ? prev.latencyHistory : [...prev.latencyHistory, total].slice(-10),
+                }));
+              }
+            } else if (kind === 'virtual_mic_test_result') {
+              set({
+                vmicTest: {
+                  pending: false,
+                  ok: Boolean(msg.ok),
+                  code: String(msg.code ?? ''),
+                  device: (msg.device as string | null) ?? null,
+                  pairedInput: (msg.paired_input as string | null) ?? null,
+                  peak: Number(msg.peak ?? 0),
+                  detail: (msg.detail as string | null) ?? null,
                 },
               });
             } else if (kind === 'provider_test_result') {
@@ -770,6 +832,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       sendWs({ type: 'update_config', config: cfg });
     }
     sendWs({ type: 'speak_test', direction, text });
+  },
+
+  clearDubbing: () => {
+    sendWs({ type: 'clear_dubbing' });
+  },
+
+  testVirtualMic: () => {
+    const cfg = get().config;
+    if (cfg) {
+      sendWs({ type: 'update_config', config: cfg });
+    }
+    set({ vmicTest: { pending: true, ok: false, code: '', device: null, pairedInput: null, peak: 0, detail: null } });
+    sendWs({ type: 'test_virtual_mic' });
+    setTimeout(() => {
+      const cur = get().vmicTest;
+      if (cur?.pending) {
+        set({ vmicTest: { ...cur, pending: false, code: 'timeout' } });
+      }
+    }, 15_000);
   },
 
   requestReview: (meetingId, utterances) => {

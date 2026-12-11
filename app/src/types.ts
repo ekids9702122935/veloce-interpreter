@@ -49,6 +49,15 @@ export interface EngineConfig {
   outgoing_dubbing_enabled: boolean;
   incoming_dubbing_enabled: boolean;
   ptt_mode: boolean;
+  outgoing_original_mode: 'replace' | 'duck' | 'mix';
+  self_monitor_enabled: boolean;
+  self_monitor_volume: number;
+  disclosure_enabled: boolean;
+  disclosure_text: string;
+  tts_fallback_provider: '' | 'gemini' | 'cartesia' | 'openai';
+  dub_fallback_original: boolean;
+  dub_max_backlog_ms: number;
+  dub_first_audio_timeout_ms: number;
   auto_copilot_on_question: boolean;
   copilot_mode: 'interview' | 'meeting';
 }

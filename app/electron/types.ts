@@ -48,6 +48,15 @@ export interface EngineConfig {
   outgoing_dubbing_enabled: boolean;
   incoming_dubbing_enabled: boolean;
   ptt_mode: boolean;
+  outgoing_original_mode: 'replace' | 'duck' | 'mix';
+  self_monitor_enabled: boolean;
+  self_monitor_volume: number;
+  disclosure_enabled: boolean;
+  disclosure_text: string;
+  tts_fallback_provider: '' | 'gemini' | 'cartesia' | 'openai';
+  dub_fallback_original: boolean;
+  dub_max_backlog_ms: number;
+  dub_first_audio_timeout_ms: number;
   auto_copilot_on_question: boolean;
   copilot_mode: 'interview' | 'meeting';
 }
@@ -173,6 +182,15 @@ export const DEFAULT_CONFIG: EngineConfig = {
   outgoing_dubbing_enabled: false,
   incoming_dubbing_enabled: false,
   ptt_mode: false,
+  outgoing_original_mode: 'replace',
+  self_monitor_enabled: false,
+  self_monitor_volume: 0.6,
+  disclosure_enabled: true,
+  disclosure_text: '',
+  tts_fallback_provider: '',
+  dub_fallback_original: true,
+  dub_max_backlog_ms: 6000,
+  dub_first_audio_timeout_ms: 4000,
   auto_copilot_on_question: true,
   copilot_mode: 'interview',
 };

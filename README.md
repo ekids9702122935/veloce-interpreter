@@ -113,6 +113,18 @@ Open **Meeting history**, pick a meeting and press **Generate meeting minutes** 
 
 At the top of **API & model settings**, **API usage statistics** shows audio time and text volume per provider for this session and cumulative. Fill in a unit price to see a cost estimate, or leave it empty to show amounts only. **Reset statistics** clears the totals. Only Deepgram offers a balance lookup; for other providers check their consoles.
 
+### 11. Speak your language, let the meeting hear the translation (voice dubbing)
+
+Veloce can turn your voice into translated speech and feed it to Zoom, Meet or Teams as a microphone: your mic → speech recognition → translation → streaming speech synthesis → a **virtual microphone** → the meeting app.
+
+1. **Install a virtual audio cable (free).** Veloce does not ship or redistribute one, because of licensing. The easiest choice is [VB-CABLE](https://vb-audio.com/Cable/) (donationware): unzip it, run `VBCABLE_Setup_x64.exe` as administrator, and restart Windows. Voicemeeter or any open-source virtual audio driver also works.
+2. Open the **Audio & VB-CABLE wizard** tab. The **voice dubbing** card walks you through detecting the device, choosing it (for example `CABLE Input`), and playing a test tone that Veloce verifies on the cable's other end.
+3. In Zoom / Meet / Teams set the **microphone** to the matching capture side (for example `CABLE Output`) and keep the speaker on your headphones. Wearing headphones is strongly recommended.
+4. Turn on **voice dubbing**. Others now hear the synthesized translation; your original voice is muted (or ducked / mixed, your choice). Optional: hear your own translated voice in your headphones, push-to-talk, a fallback speech provider, and an **Interrupt** button.
+5. By default Veloce announces once at the start, in the target language, that an AI interpreter is being used. Keep this on, or say it yourself.
+
+Text-to-speech uses Gemini or Cartesia streaming (OpenAI's `gpt-4o-mini-tts` retires on 2027-01-06). The latency meter in the card shows the time from the end of your sentence to the first translated sound. If speech synthesis fails entirely, your own voice is let through for a few seconds instead of silence.
+
 ## Troubleshooting
 
 - **A key test fails / "rejected this API key"**: re-copy the key without spaces and check you chose the matching provider. AssemblyAI reports a bad key right after connecting.

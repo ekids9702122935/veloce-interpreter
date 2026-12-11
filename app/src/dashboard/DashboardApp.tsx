@@ -22,6 +22,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { UsagePanel } from './UsagePanel';
 import { HomePanel } from './HomePanel';
+import { DubbingPanel } from './DubbingPanel';
 import {
   getSpeakerStyle,
   INPUT_LANGUAGE_OPTIONS,
@@ -831,6 +832,8 @@ export const DashboardApp: React.FC = () => {
                 </button>
               </div>
             )}
+
+            <DubbingPanel />
 
             {/* Input Channel Toggles (System Sound & Microphone) */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 rounded-2xl border border-white/10 bg-slate-900/50 p-5 text-xs">
