@@ -531,7 +531,7 @@ export const OverlayApp: React.FC = () => {
       <div className="app-drag flex h-8 shrink-0 cursor-move items-center gap-2 border-b border-white/10 bg-[#202026]/95 pl-3 pr-1.5">
         <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
         <span className="flex-1 select-none truncate text-[11px] font-semibold tracking-wide text-zinc-400">
-          Veloce · 拖曳此處移動視窗
+          Veloce
         </span>
         <div className="app-no-drag flex shrink-0 items-center gap-0.5">
           <input
