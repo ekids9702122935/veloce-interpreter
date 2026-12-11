@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
-  ArrowLeftRight,
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Copy,
-  CornerDownRight,
   Ear,
   Eye,
   EyeOff,
@@ -113,7 +112,6 @@ export const OverlayApp: React.FC = () => {
     userVad,
     transcripts,
     activeOverlayTab,
-    showReplyCard,
     selectedStance,
     replyStreaming,
     replyText,
@@ -143,8 +141,6 @@ export const OverlayApp: React.FC = () => {
     refreshDevices,
     setPtt,
     setActiveOverlayTab,
-    setShowReplyCard,
-    dismissDetectedPrompt,
     triggerReply,
     triggerSummary,
     triggerAsk,
@@ -167,6 +163,12 @@ export const OverlayApp: React.FC = () => {
   const isPinnedToBottomRef = useRef(true);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [replyUnseen, setReplyUnseen] = useState(false);
+  const [wrapW, setWrapW] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const wide = wrapW >= 640;
+
   const parsedReply = useMemo(() => parseStructuredReply(replyText), [replyText]);
 
   const handleFeedScroll = () => {
@@ -187,7 +189,6 @@ export const OverlayApp: React.FC = () => {
   };
 
   useEffect(() => {
-    if (activeOverlayTab !== 'live') return;
     const el = feedContainerRef.current;
     if (el && isPinnedToBottomRef.current) {
       requestAnimationFrame(() => {
@@ -209,7 +210,7 @@ export const OverlayApp: React.FC = () => {
         el.scrollTop = bottom;
       });
     }
-  }, [transcripts, activeOverlayTab]);
+  }, [transcripts]);
 
   const handleCopyReply = async () => {
     const textToCopy = parsedReply.en || replyText;
@@ -239,6 +240,85 @@ export const OverlayApp: React.FC = () => {
   };
 
   const isRunning = engineState === 'running';
+
+  const aiTabs = [
+    ...(aiAssistEnabled || replyText ? [{ id: 'live' as const, label: '回應' }] : []),
+    { id: 'summary' as const, label: '重點' },
+    { id: 'ask' as const, label: '提問' },
+  ];
+  const aiTab = aiTabs.some((t) => t.id === activeOverlayTab) ? activeOverlayTab : aiTabs[0].id;
+
+  const openAiPanel = (tab?: 'live' | 'summary' | 'ask') => {
+    if (tab) setActiveOverlayTab(tab);
+    setReplyUnseen(false);
+    setSidebarOpen(true);
+  };
+
+  const askReplyFor = (t: (typeof transcripts)[number]) => {
+    openAiPanel('live');
+    void triggerReply({
+      targetUtterance: `${t.original} (${t.translated})`,
+      customQuestion: t.original,
+      stance: t.intent === 'objection' ? 'clarify' : selectedStance,
+      action: 'reply',
+    });
+  };
+
+  const latestQuestion = [...transcripts]
+    .reverse()
+    .find(
+      (t) =>
+        t.speaker === 'remote' &&
+        t.is_final !== false &&
+        (t.intent === 'question' || t.intent === 'objection'),
+    );
+  const lastFinalId = [...transcripts]
+    .reverse()
+    .find((t) => t.is_final !== false && (t.translated || t.original))?.id;
+
+  const stripText = replyStreaming
+    ? '💡 AI 正在生成回應建議...'
+    : replyUnseen
+      ? '💡 有新的回應建議，點此查看'
+      : aiAssistEnabled && detectedPromptEntry
+        ? '💡 偵測到 1 個問題，點此查看並生成回應'
+        : aiAssistEnabled
+          ? 'AI 面板 · 回應 / 重點 / 提問'
+          : 'AI 面板 · 重點 / 提問';
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWrapW(el.clientWidth));
+    ro.observe(el);
+    setWrapW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [overlayMode]);
+
+  useEffect(() => {
+    if (replyText && !sidebarOpen) setReplyUnseen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replyText]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.shiftKey && e.code === 'Space') {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+        setReplyUnseen(false);
+      } else if (e.ctrlKey && !e.shiftKey && e.key === 'Enter') {
+        if (aiAssistEnabled && latestQuestion) {
+          e.preventDefault();
+          askReplyFor(latestQuestion);
+        }
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        void handleCopyReply();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const hasAnyKey = Boolean(
     config?.gemini_api_key || config?.deepgram_api_key || config?.openai_api_key,
   );
@@ -451,6 +531,15 @@ export const OverlayApp: React.FC = () => {
         </span>
         <div className="app-no-drag flex shrink-0 items-center gap-0.5">
           <button
+            onClick={toggleSubtitleShowOriginal}
+            className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-medium hover:bg-white/10 ${
+              subtitleShowOriginal ? 'text-zinc-200' : 'text-zinc-500'
+            }`}
+            title="顯示／隱藏英文原文"
+          >
+            原文
+          </button>
+          <button
             onClick={() => void toggleOverlayMode()}
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25"
             title="切換螢幕下方電影字幕模式 (Ctrl+Shift+S)"
@@ -580,39 +669,6 @@ export const OverlayApp: React.FC = () => {
             </button>
           </div>
 
-          {/* Segmented Navigation Tabs: 即時 | 摘要 | 提問 */}
-          <div className="flex shrink-0 items-center rounded-full border border-white/10 bg-zinc-900/90 p-0.5 text-[11px]">
-            {(
-              [
-                { id: 'live', label: '即時' },
-                { id: 'summary', label: '摘要' },
-                { id: 'ask', label: '提問' },
-              ] as const
-            ).map((tab) => {
-              const active = activeOverlayTab === tab.id;
-              const hasLiveDot = tab.id === 'summary' && Boolean(summaryText) && !active;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveOverlayTab(tab.id)}
-                  className={`relative whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 transition ${
-                    active
-                      ? 'bg-white font-semibold text-zinc-950 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                >
-                  {tab.label}
-                  {hasLiveDot && (
-                    <span
-                      className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle"
-                      title="背景已自動更新最新會議摘要"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
           {/* Master switch: AI reply suggestions on/off */}
           <button
             onClick={toggleAiAssist}
@@ -633,31 +689,18 @@ export const OverlayApp: React.FC = () => {
             AI 輔助 {aiAssistEnabled ? '開' : '關'}
           </button>
 
-          {/* Gold Prompt Pill (提示 ✨) */}
-          {aiAssistEnabled && (
           <button
-            onClick={() => {
-              if (!showReplyCard) {
-                setShowReplyCard(true);
-                if (!replyText && !replyStreaming) {
-                  void triggerReply({ stance: selectedStance });
-                }
-              } else {
-                void triggerReply({ stance: selectedStance });
-              }
-            }}
-            disabled={replyStreaming}
+            onClick={() => (sidebarOpen ? setSidebarOpen(false) : openAiPanel())}
             className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-              showReplyCard
-                ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+              sidebarOpen
+                ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
                 : 'border-white/15 bg-zinc-900 text-zinc-300 hover:text-amber-300'
             }`}
-            title="立即生成 AI 英文回應提示 (Ctrl+Shift+Space)"
+            title="展開／收合 AI 面板 (Ctrl+Space)"
           >
-            <span>提示</span>
             <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
+            <span>AI 面板</span>
           </button>
-          )}
         </div>
       </div>
 
@@ -947,522 +990,451 @@ export const OverlayApp: React.FC = () => {
         )}
       </div>
 
-      {/* Main Content Area (即時 / 摘要 / 提問) */}
-      <div
-        ref={feedContainerRef}
-        onScroll={handleFeedScroll}
-        className="relative min-h-[150px] flex-1 overflow-y-auto px-3 py-2.5 space-y-3"
-      >
-        {activeOverlayTab === 'live' && (
-          <>
-            {transcripts.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center text-xs text-zinc-500 space-y-1.5">
-                <p>按下左上角 ▶ 開始會議翻譯，這裡會即時顯示對話氣泡。</p>
-                <p className="text-[11px] text-zinc-600">
-                  點每張對話右下角 Gold ↳ 按鈕，可針對該句即時生成回應腳本 · Ctrl+Shift+S 切換電影字幕
-                </p>
-              </div>
-            ) : (
-              transcripts.map((t) => {
+      {/* Main area: translation feed (primary) + AI sidebar / strip overlaying it */}
+      <div ref={wrapRef} className="relative flex min-h-[150px] flex-1 flex-col overflow-hidden">
+        <div
+          ref={feedContainerRef}
+          onScroll={handleFeedScroll}
+          className={`flex-1 overflow-y-auto px-4 py-3 ${sidebarOpen ? '' : 'pb-12'}`}
+        >
+          {transcripts.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center space-y-1.5 text-center text-xs text-zinc-500">
+              <p>按下左上角 ▶ 開始會議翻譯，譯文會大字顯示在這裡。</p>
+              <p className="text-[11px] text-zinc-600">
+                Ctrl+Space 展開 AI 面板 · Ctrl+Enter 回應最新問題 · Ctrl+Shift+S 字幕模式
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {transcripts.map((t, i) => {
                 const style = getSpeakerStyle(t.speaker, t.speaker_label);
                 const isRemote = t.speaker === 'remote';
+                const draft = t.is_final === false;
+                const isLatest = t.id === lastFinalId;
+                const fromEnd = transcripts.length - 1 - i;
+                const fade = isLatest || draft ? 1 : Math.max(0.5, 1 - fromEnd * 0.12);
                 const timeStr = formatTimeHHMM(t.timestamp_ms);
+                const canAsk =
+                  aiAssistEnabled &&
+                  isRemote &&
+                  (t.intent === 'question' || t.intent === 'objection');
                 return (
                   <div
                     key={t.id}
                     data-tid={t.id}
-                    className={`flex flex-col ${isRemote ? 'items-start' : 'items-end'}`}
+                    style={{ opacity: fade }}
+                    className={`border-l-[3px] pl-3 transition-opacity ${
+                      isLatest
+                        ? 'border-amber-400'
+                        : isRemote
+                          ? 'border-transparent'
+                          : 'border-sky-500/50'
+                    }`}
                   >
-                    {/* External Speaker & Timestamp Header */}
-                    <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px]">
-                      <span className={`font-medium ${style.badgeClass}`}>
-                        {style.label}
-                      </span>
-                      {timeStr && <span className="text-zinc-500">{timeStr}</span>}
-                      {isRemote && t.pitch_hz ? (
-                        <span className="rounded bg-white/5 px-1 text-[9px] text-zinc-500">
-                          ~{Math.round(t.pitch_hz)}Hz
+                    <div className="mb-0.5 flex items-center gap-1.5 text-[10.5px] text-zinc-500">
+                      <span className={`font-medium ${style.badgeClass}`}>{style.label}</span>
+                      {timeStr && <span>{timeStr}</span>}
+                      {draft && (
+                        <span className="inline-flex items-center gap-1 text-amber-300/80">
+                          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
+                          翻譯中
                         </span>
-                      ) : null}
-                      {aiAssistEnabled && isRemote && t.intent === 'question' && (
+                      )}
+                      {canAsk && (
                         <button
-                          onClick={() =>
-                            void triggerReply({
-                              targetUtterance: `${t.original} (${t.translated})`,
-                              customQuestion: t.original,
-                              stance: selectedStance,
-                              action: 'reply',
-                            })
-                          }
-                          className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300 transition hover:bg-amber-500/30"
-                          title="偵測到提問 · 點擊立即生成提詞回應"
-                        >
-                          <Zap className="h-2.5 w-2.5" />
-                          提問
-                        </button>
-                      )}
-                      {aiAssistEnabled && isRemote && t.intent === 'objection' && (
-                        <button
-                          onClick={() =>
-                            void triggerReply({
-                              targetUtterance: `${t.original} (${t.translated})`,
-                              customQuestion: t.original,
-                              stance: 'clarify',
-                              action: 'reply',
-                            })
-                          }
-                          className="inline-flex items-center gap-0.5 rounded-full border border-rose-400/35 bg-rose-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-rose-300 transition hover:bg-rose-500/25"
-                          title="偵測到顧慮/異議 · 點擊生成化解與澄清話術"
-                        >
-                          ⚠️ 顧慮
-                        </button>
-                      )}
-                      {isRemote && t.intent === 'action' && (
-                        <span className="inline-flex items-center rounded-full border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-300">
-                          📌 下一步
-                        </span>
-                      )}
-                      {t.is_final === false ? (
-                        <span className="inline-flex items-center gap-1 text-[9px] text-amber-300">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
-                          草稿
-                        </span>
-                      ) : t.latency_ms ? (
-                        <span className="text-[9px] text-zinc-600">{t.latency_ms}ms</span>
-                      ) : null}
-                    </div>
-
-                    {/* Conversational Card Bubble */}
-                    <div
-                      className={`group relative max-w-[92%] rounded-2xl border px-3.5 py-2.5 transition ${
-                        isRemote
-                          ? 'border-white/10 bg-[#1a1a1f]/90'
-                          : 'border-sky-500/25 bg-sky-950/35'
-                      } ${t.is_final === false ? 'border-dashed opacity-85' : ''}`}
-                    >
-                      {t.translated ? (
-                        <div
-                          className={`text-[14.5px] font-semibold leading-relaxed ${
-                            t.is_final === false
-                              ? 'italic text-amber-50/55'
-                              : 'text-amber-50'
+                          onClick={() => askReplyFor(t)}
+                          className={`ml-auto inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                            t.intent === 'objection'
+                              ? 'border-rose-400/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/30'
+                              : 'border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/30'
                           }`}
-                          title={t.is_final === false ? '即時草稿，句子結束後會以完整上下文校正' : undefined}
+                          title="在 AI 面板生成回應建議"
                         >
-                          {t.translated}
-                        </div>
-                      ) : t.is_final === false ? (
-                        <div className="text-xs italic text-amber-300/75">即時口譯生成中...</div>
-                      ) : null}
-
-                      {t.original ? (
-                        <div
-                          className={`${
-                            t.translated || t.is_final === false ? 'mt-1 ' : ''
-                          }text-[12px] leading-relaxed text-zinc-400`}
-                        >
-                          {t.original}
-                        </div>
-                      ) : null}
-
-                      {/* Gold Quick-Reply Button (↳) */}
-                      {aiAssistEnabled && isRemote && (t.original || t.translated) && (
-                        <button
-                          onClick={() =>
-                            void triggerReply({
-                              targetUtterance: `${t.original} (${t.translated})`,
-                              stance: selectedStance,
-                              action: 'reply',
-                            })
-                          }
-                          className="absolute -bottom-2.5 right-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full border border-amber-500/45 bg-[#1b1915] text-amber-300 shadow-lg transition hover:scale-105 hover:bg-amber-500/25"
-                          title="針對這句話生成 AI 回應腳本"
-                        >
-                          <CornerDownRight className="h-3 w-3" />
+                          {t.intent === 'objection' ? '⚠️ 顧慮' : '❓ 提問'}
                         </button>
                       )}
                     </div>
-                  </div>
-                );
-              })
-            )}
-            <div ref={feedEndRef} />
-            {userScrolledUp && transcripts.length > 0 && (
-              <div className="sticky bottom-1 flex justify-center pointer-events-none">
-                <button
-                  onClick={scrollToLatest}
-                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-zinc-950/90 px-3 py-1 text-[11px] font-semibold text-amber-300 shadow-lg backdrop-blur hover:bg-zinc-900"
-                >
-                  <ArrowDown className="h-3 w-3" />
-                  回到最新翻譯
-                </button>
-              </div>
-            )}
-          </>
-        )}
-
-        {activeOverlayTab === 'summary' && (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-zinc-200">即時滾動重點摘要</span>
-                {liveSummaryUpdatedAt && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
-                    自動同步 · {formatTimeHHMM(liveSummaryUpdatedAt)}
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={() => void triggerSummary()}
-                disabled={summaryStreaming}
-                className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3 w-3 ${summaryStreaming ? 'animate-spin' : ''}`} />
-                {summaryStreaming ? '整理中...' : '立即刷新'}
-              </button>
-            </div>
-
-            {liveGlossary.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-zinc-900/70 px-2.5 py-1.5">
-                <span className="mr-1 text-[10px] font-semibold text-zinc-400">會議專有名詞：</span>
-                {liveGlossary.map((term) => (
-                  <span
-                    key={term}
-                    className="rounded-md border border-indigo-400/25 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200"
-                  >
-                    {term}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="rounded-2xl border border-white/10 bg-[#1a1a1f]/90 p-3.5 text-[13px] leading-relaxed text-zinc-200">
-              {summaryError ? (
-                <div className="text-rose-300">{summaryError}</div>
-              ) : summaryText ? (
-                <div className="whitespace-pre-wrap">{summaryText}</div>
-              ) : (
-                <div className="text-xs text-zinc-500">
-                  會議進行中每累積 3～5 句對話，背景會自動滾動更新核心重點、共識與待辦；也可點擊右上「立即刷新」。
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeOverlayTab === 'ask' && (
-          <div className="space-y-3">
-            {qaItems.length === 0 ? (
-              <div className="flex h-40 flex-col items-center justify-center text-center text-xs text-zinc-500 space-y-1">
-                <p>在下方輸入框切換至「提問」模式，即可隨時問 AI。</p>
-                <p className="text-[11px] text-zinc-600">
-                  AI 會結合即時對話脈絡與你的個人知識庫 (RAG) 回答。
-                </p>
-              </div>
-            ) : (
-              qaItems.map((item) => (
-                <div key={item.id} className="space-y-1.5">
-                  <div className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-100">
-                      {item.question}
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-[#1a1a1f]/90 p-3 text-[13px] leading-relaxed text-zinc-200">
-                    {item.ragSnippets.length > 0 && (
-                      <div className="mb-1.5 flex flex-wrap gap-1">
-                        {item.ragSnippets.map((s, i) => (
-                          <span
-                            key={i}
-                            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-300"
-                          >
-                            RAG: {s.document_name}
-                          </span>
-                        ))}
+                    {t.translated ? (
+                      <div
+                        className={`font-semibold leading-relaxed ${
+                          isLatest ? 'text-[18px] text-white' : 'text-[15px] text-amber-50'
+                        } ${draft ? 'italic text-amber-50/60' : ''}`}
+                      >
+                        {t.translated}
                       </div>
-                    )}
-                    {item.error ? (
-                      <div className="text-rose-300">{item.error}</div>
-                    ) : item.answer ? (
-                      <div className="whitespace-pre-wrap">{item.answer}</div>
-                    ) : (
-                      <div className="text-xs italic text-zinc-400">思考回答中...</div>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Interactive Zone: Input Pill + Quick Stances + Hero Reply Card */}
-      <div className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-white/10 bg-[#121216]/95 px-3 pt-2.5 pb-3 space-y-2.5">
-        {/* Prompt Input Capsule + Inline [提問 | 翻譯] Switch + [↑] */}
-        <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[#1b1b20] px-3 py-1.5 focus-within:border-white/30">
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handlePromptSubmit();
-              }
-            }}
-            placeholder={
-              inputMode === 'ask'
-                ? '請幫我整理、準備問題...'
-                : '輸入中文想說的話，立即轉成道地英文腳本...'
-            }
-            className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
-          />
-
-          <div className="flex shrink-0 items-center rounded-full border border-white/10 bg-zinc-950 p-0.5 text-[11px]">
-            <button
-              onClick={() => setInputMode('ask')}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 transition ${
-                inputMode === 'ask'
-                  ? 'bg-zinc-800 font-semibold text-white'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <HelpCircle className="h-3 w-3" />
-              提問
-            </button>
-            <button
-              onClick={() => setInputMode('translate')}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 transition ${
-                inputMode === 'translate'
-                  ? 'bg-zinc-800 font-semibold text-white'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Languages className="h-3 w-3" />
-              翻譯
-            </button>
-          </div>
-
-          <button
-            onClick={handlePromptSubmit}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-200 transition hover:bg-white/20 hover:text-white"
-            title="送出"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {/* Quick Stance Pills Row: ⇄ | 同意 | 提出異議 | 澄清 | 追問 */}
-        {aiAssistEnabled && (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() =>
-              void triggerReply({
-                ...(lastReplyParams ?? {}),
-                stance: selectedStance,
-              })
-            }
-            disabled={replyStreaming}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#1a1a1f] text-zinc-400 transition hover:border-white/25 hover:text-white disabled:opacity-40"
-            title="換個說法重新生成"
-          >
-            <ArrowLeftRight className={`h-3.5 w-3.5 ${replyStreaming ? 'animate-pulse' : ''}`} />
-          </button>
-
-          {STANCE_OPTIONS.map((stance) => {
-            const active = selectedStance === stance.id;
-            return (
-              <button
-                key={stance.id}
-                onClick={() =>
-                  void triggerReply({
-                    action: lastReplyParams?.action ?? 'reply',
-                    stance: active ? null : stance.id,
-                    customQuestion: lastReplyParams?.customQuestion,
-                    targetUtterance: lastReplyParams?.targetUtterance,
-                  })
-                }
-                disabled={replyStreaming}
-                className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-medium transition ${
-                  active
-                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                    : 'border-white/12 bg-[#1a1a1f] text-zinc-200 hover:border-white/25 hover:bg-zinc-800'
-                } disabled:opacity-50`}
-              >
-                {stance.label}
-              </button>
-            );
-          })}
-        </div>
-
-        )}
-
-        {/* Queued New Question Banner (prevents yanking text while user is mid-reading!) */}
-        {aiAssistEnabled && detectedPromptEntry && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-amber-200">
-              <Zap className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-              <span className="truncate">
-                新{detectedPromptEntry.intent === 'objection' ? '顧慮' : '提問'}：
-                {detectedPromptEntry.translated || detectedPromptEntry.original}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                onClick={() =>
-                  void triggerReply({
-                    targetUtterance: `${detectedPromptEntry.original} (${detectedPromptEntry.translated})`,
-                    customQuestion: detectedPromptEntry.original,
-                    stance:
-                      detectedPromptEntry.intent === 'objection' ? 'clarify' : selectedStance,
-                    action: 'reply',
-                  })
-                }
-                className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10.5px] font-bold text-zinc-950 hover:bg-amber-300"
-              >
-                生成回應
-              </button>
-              <button
-                onClick={dismissDetectedPrompt}
-                className="rounded-full p-0.5 text-zinc-400 hover:text-zinc-200"
-                title="略過"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Hero AI Teleprompter Reply Card */}
-        {showReplyCard && (
-          <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#17171b] shadow-xl">
-            <div className="flex items-start gap-2.5 p-3">
-              {/* Left Gold ↳ Icon */}
-              <button
-                onClick={() =>
-                  void triggerReply({
-                    ...(lastReplyParams ?? {}),
-                    stance: selectedStance,
-                  })
-                }
-                disabled={replyStreaming}
-                className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-amber-500/45 bg-amber-500/15 text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50"
-                title="重新生成回應"
-              >
-                <CornerDownRight className="h-3.5 w-3.5" />
-              </button>
-
-              {/* Center: Instant 300ms Bullet Anchors + Verbatim Spoken Script + Chinese Meaning */}
-              <div className="min-w-0 flex-1 space-y-1.5">
-                {replyError ? (
-                  <div className="text-xs text-rose-300">{replyError}</div>
-                ) : !replyText && !replyStreaming ? (
-                  <div className="flex items-center justify-between gap-2 py-1 text-xs text-zinc-400">
-                    <span>
-                      偵測到對方提問會自動提詞；也可點上方立場（同意 / 異議 / 爭取時間 / 舉實例）生成發言稿
-                    </span>
-                    <button
-                      onClick={() => void triggerReply({ action: 'reply' })}
-                      className="shrink-0 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/30"
-                    >
-                      立即建議
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {parsedReply.points.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1">
-                        {parsedReply.points.map((pt, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center rounded-md border border-amber-400/30 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-200"
-                          >
-                            • {pt}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {parsedReply.en ? (
-                      <div className="text-[15.5px] font-bold leading-snug tracking-tight text-white">
-                        {parsedReply.en}
-                        {replyStreaming && !parsedReply.zh && (
-                          <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-amber-300 align-middle" />
-                        )}
-                      </div>
-                    ) : replyStreaming ? (
-                      <div className="flex items-center gap-1.5 text-xs text-zinc-400">
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
-                        {parsedReply.points.length > 0
-                          ? '正在展開可直接照唸的口語金句...'
-                          : 'AI 正在提煉關鍵切入點與回應...'}
+                    ) : draft ? (
+                      <div className="text-xs italic text-amber-300/70">即時口譯生成中...</div>
+                    ) : null}
+                    {subtitleShowOriginal && t.original ? (
+                      <div className="mt-0.5 text-[11.5px] leading-snug text-zinc-500">
+                        {t.original}
                       </div>
                     ) : null}
-                    {parsedReply.zh && (
-                      <div className="text-[12px] font-medium leading-relaxed text-zinc-300/90">
-                        {parsedReply.zh}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div ref={feedEndRef} />
+          {userScrolledUp && transcripts.length > 0 && (
+            <div className="pointer-events-none sticky bottom-1 flex justify-center">
+              <button
+                onClick={scrollToLatest}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-zinc-950/90 px-3 py-1 text-[11px] font-semibold text-amber-300 shadow-lg backdrop-blur hover:bg-zinc-900"
+              >
+                <ArrowDown className="h-3 w-3" />
+                回到最新翻譯
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Collapsed strip */}
+        {!sidebarOpen && (
+          <button
+            onClick={() => openAiPanel()}
+            className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-xl border border-white/15 bg-[#17171b]/95 px-3 py-2 text-left text-[12px] shadow-xl backdrop-blur hover:border-white/30"
+            title="展開 AI 面板 (Ctrl+Space)"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="min-w-0 flex-1 truncate text-zinc-200">{stripText}</span>
+            <ChevronUp className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          </button>
+        )}
+
+        {/* AI panel: right sidebar when wide, bottom sheet when narrow (overlays, never squeezes) */}
+        {sidebarOpen && (
+          <div
+            className={`absolute z-20 flex flex-col border-white/15 bg-[#121216]/97 shadow-2xl backdrop-blur-xl ${
+              wide
+                ? 'inset-y-0 right-0 w-[330px] border-l'
+                : 'inset-x-0 bottom-0 max-h-[68%] rounded-t-2xl border-t'
+            }`}
+          >
+            <div className="flex shrink-0 items-center gap-1 border-b border-white/10 px-2 py-1.5">
+              <div className="flex items-center rounded-full border border-white/10 bg-zinc-900/90 p-0.5 text-[11px]">
+                {aiTabs.map((tab) => {
+                  const active = aiTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveOverlayTab(tab.id)}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 transition ${
+                        active
+                          ? 'bg-white font-semibold text-zinc-950'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="flex-1" />
+              <button
+                onClick={() => setSidebarOpen(false)}
+                className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                title="收合 (Ctrl+Space)"
+              >
+                {wide ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+              {aiTab === 'live' && (
+                <div className="space-y-2.5">
+                  {replyError ? (
+                    <div className="text-xs text-rose-300">{replyError}</div>
+                  ) : !replyText && !replyStreaming ? (
+                    <div className="space-y-2 py-1 text-xs text-zinc-400">
+                      <p>
+                        點翻譯句旁的 ❓ 或按 Ctrl+Enter，就會針對最新的問題生成回應建議。
+                      </p>
+                      <button
+                        onClick={() => void triggerReply({ action: 'reply', stance: selectedStance })}
+                        disabled={!aiAssistEnabled}
+                        className="rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/30 disabled:opacity-40"
+                      >
+                        針對最新對話生成建議
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {parsedReply.points.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {parsedReply.points.map((pt, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center rounded-md border border-amber-400/30 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-200"
+                            >
+                              • {pt}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {parsedReply.en ? (
+                        <div className="text-[15.5px] font-bold leading-snug tracking-tight text-white">
+                          {parsedReply.en}
+                          {replyStreaming && !parsedReply.zh && (
+                            <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-amber-300 align-middle" />
+                          )}
+                        </div>
+                      ) : replyStreaming ? (
+                        <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+                          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
+                          AI 正在提煉回應...
+                        </div>
+                      ) : null}
+                      {parsedReply.zh && (
+                        <div className="text-[12px] font-medium leading-relaxed text-zinc-300/90">
+                          {parsedReply.zh}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          onClick={() => void handleCopyReply()}
+                          className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/10"
+                          title="複製英文稿 (Ctrl+Shift+C)"
+                        >
+                          {copied ? (
+                            <Check className="h-3 w-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {copied ? '已複製' : '複製'}
+                        </button>
+                        <button
+                          onClick={() => speakTest('outgoing', parsedReply.en || replyText)}
+                          className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-cyan-500/20"
+                          title="由 AI 唸出並送至虛擬麥克風"
+                        >
+                          <Volume2 className="h-3 w-3" />
+                          朗讀
+                        </button>
+                        <button
+                          onClick={() =>
+                            void triggerReply({ ...(lastReplyParams ?? {}), stance: selectedStance })
+                          }
+                          disabled={replyStreaming}
+                          className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-40"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${replyStreaming ? 'animate-spin' : ''}`} />
+                          重新生成
+                        </button>
+                      </div>
+                      {(parsedReply.next || replyRagSnippets.length > 0) && (
+                        <div className="rounded-xl border border-white/10 bg-white/[0.025]">
+                          <button
+                            onClick={() => setNextExpanded((v) => !v)}
+                            className="flex w-full items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200"
+                          >
+                            <span>下一步</span>
+                            {nextExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          {nextExpanded && (
+                            <div className="space-y-1.5 px-3 pb-2.5 text-[11.5px] leading-relaxed text-zinc-300">
+                              {replyRagSnippets.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {replyRagSnippets.map((s, i) => (
+                                    <span
+                                      key={i}
+                                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200"
+                                    >
+                                      RAG: {s.document_name}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {parsedReply.next && (
+                                <div className="whitespace-pre-wrap">{parsedReply.next}</div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {aiAssistEnabled && (
+                    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-1">
+                      {STANCE_OPTIONS.map((stance) => {
+                        const active = selectedStance === stance.id;
+                        return (
+                          <button
+                            key={stance.id}
+                            onClick={() =>
+                              void triggerReply({
+                                action: lastReplyParams?.action ?? 'reply',
+                                stance: active ? null : stance.id,
+                                customQuestion: lastReplyParams?.customQuestion,
+                                targetUtterance: lastReplyParams?.targetUtterance,
+                              })
+                            }
+                            disabled={replyStreaming}
+                            className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                              active
+                                ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                                : 'border-white/12 bg-[#1a1a1f] text-zinc-300 hover:border-white/25'
+                            } disabled:opacity-50`}
+                          >
+                            {stance.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {aiTab === 'summary' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-zinc-200">會議重點</span>
+                      {liveSummaryUpdatedAt && (
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
+                          {formatTimeHHMM(liveSummaryUpdatedAt)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => void triggerSummary()}
+                      disabled={summaryStreaming}
+                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${summaryStreaming ? 'animate-spin' : ''}`} />
+                      {summaryStreaming ? '整理中...' : '立即刷新'}
+                    </button>
+                  </div>
+                  {liveGlossary.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {liveGlossary.map((term) => (
+                        <span
+                          key={term}
+                          className="rounded-md border border-indigo-400/25 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200"
+                        >
+                          {term}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="text-[13px] leading-relaxed text-zinc-200">
+                    {summaryError ? (
+                      <div className="text-rose-300">{summaryError}</div>
+                    ) : summaryText ? (
+                      <div className="whitespace-pre-wrap">{summaryText}</div>
+                    ) : (
+                      <div className="text-xs text-zinc-500">
+                        會議進行中每累積幾句對話，背景會自動整理決定事項、待辦與問題；也可按「立即刷新」。
                       </div>
                     )}
-                  </>
-                )}
-              </div>
+                  </div>
+                </div>
+              )}
 
-              {/* Right Quick Actions: Copy & Speak */}
-              {(parsedReply.en || replyText) && (
-                <div className="flex shrink-0 flex-col gap-1">
-                  <button
-                    onClick={() => void handleCopyReply()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
-                    title={copied ? '已複製英文稿' : '複製英文發言稿'}
-                  >
-                    {copied ? (
-                      <Check className="h-3 w-3 text-emerald-400" />
-                    ) : (
-                      <Copy className="h-3 w-3" />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => speakTest('outgoing', parsedReply.en || replyText)}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-300 hover:bg-cyan-500/20"
-                    title="由 AI 幫你唸出並送至虛擬麥克風"
-                  >
-                    <Volume2 className="h-3 w-3" />
-                  </button>
+              {aiTab === 'ask' && (
+                <div className="space-y-3">
+                  {qaItems.length === 0 ? (
+                    <div className="space-y-1 py-4 text-center text-xs text-zinc-500">
+                      <p>在下方輸入問題，例如「他剛剛說的價格是多少？」</p>
+                      <p className="text-[11px] text-zinc-600">
+                        AI 會結合即時對話脈絡與你的知識庫 (RAG) 回答。
+                      </p>
+                    </div>
+                  ) : (
+                    qaItems.map((item) => (
+                      <div key={item.id} className="space-y-1.5">
+                        <div className="flex justify-end">
+                          <div className="max-w-[88%] rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-100">
+                            {item.question}
+                          </div>
+                        </div>
+                        <div className="rounded-2xl border border-white/10 bg-[#1a1a1f]/90 p-3 text-[13px] leading-relaxed text-zinc-200">
+                          {item.ragSnippets.length > 0 && (
+                            <div className="mb-1.5 flex flex-wrap gap-1">
+                              {item.ragSnippets.map((s, i) => (
+                                <span
+                                  key={i}
+                                  className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-300"
+                                >
+                                  RAG: {s.document_name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {item.error ? (
+                            <div className="text-rose-300">{item.error}</div>
+                          ) : item.answer ? (
+                            <div className="whitespace-pre-wrap">{item.answer}</div>
+                          ) : (
+                            <div className="text-xs italic text-zinc-400">思考回答中...</div>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Expandable Bottom Drawer: 下一步 ⌄ */}
-            {(parsedReply.next || replyRagSnippets.length > 0) && (
-              <div className="border-t border-white/10 bg-white/[0.025]">
-                {nextExpanded && (
-                  <div className="space-y-1.5 px-3.5 pt-2.5 pb-1.5 text-[11.5px] leading-relaxed text-zinc-300">
-                    {replyRagSnippets.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {replyRagSnippets.map((s, i) => (
-                          <span
-                            key={i}
-                            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200"
-                          >
-                            RAG: {s.document_name}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {parsedReply.next && (
-                      <div className="whitespace-pre-wrap text-zinc-300">{parsedReply.next}</div>
-                    )}
+            {/* Input: ask AI / convert Chinese into spoken English */}
+            {aiTab !== 'summary' && (
+              <div className="shrink-0 border-t border-white/10 px-2.5 py-2">
+                <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#1b1b20] px-2.5 py-1 focus-within:border-white/30">
+                  <input
+                    type="text"
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.ctrlKey) {
+                        e.preventDefault();
+                        handlePromptSubmit();
+                      }
+                    }}
+                    placeholder={
+                      inputMode === 'ask' ? '問 AI 任何問題...' : '輸入中文，轉成道地英文...'
+                    }
+                    className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                  />
+                  <div className="flex shrink-0 items-center rounded-full border border-white/10 bg-zinc-950 p-0.5 text-[10.5px]">
+                    <button
+                      onClick={() => {
+                        setInputMode('ask');
+                        setActiveOverlayTab('ask');
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                        inputMode === 'ask' ? 'bg-zinc-800 font-semibold text-white' : 'text-zinc-400'
+                      }`}
+                    >
+                      <HelpCircle className="h-3 w-3" />
+                      提問
+                    </button>
+                    <button
+                      onClick={() => {
+                        setInputMode('translate');
+                        setActiveOverlayTab('live');
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                        inputMode === 'translate'
+                          ? 'bg-zinc-800 font-semibold text-white'
+                          : 'text-zinc-400'
+                      }`}
+                    >
+                      <Languages className="h-3 w-3" />
+                      翻譯
+                    </button>
                   </div>
-                )}
-                <button
-                  onClick={() => setNextExpanded((v) => !v)}
-                  className="flex w-full items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-200"
-                >
-                  <span>下一步</span>
-                  {nextExpanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
-                </button>
+                  <button
+                    onClick={handlePromptSubmit}
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-200 hover:bg-white/20"
+                    title="送出"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
