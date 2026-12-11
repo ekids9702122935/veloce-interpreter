@@ -1277,7 +1277,11 @@ export const DashboardApp: React.FC = () => {
                         className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
-                        {reviewLoading ? 'AI 分析復盤中...' : '生成會後摘要與口說復盤'}
+                        {reviewLoading
+                          ? 'AI 整理中...'
+                          : config.copilot_mode === 'meeting'
+                            ? '生成會議紀錄'
+                            : '生成面試復盤'}
                       </button>
                       <button
                         onClick={() =>
@@ -1316,6 +1320,28 @@ export const DashboardApp: React.FC = () => {
                         </div>
                       </div>
 
+                      {(selectedMeeting.review.key_points?.length ?? 0) > 0 && (
+                        <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
+                          <div className="mb-2 font-bold text-sky-300">討論重點</div>
+                          <ul className="list-disc pl-5 space-y-1 text-slate-200">
+                            {selectedMeeting.review.key_points!.map((a, i) => (
+                              <li key={i}>{a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {(selectedMeeting.review.decisions?.length ?? 0) > 0 && (
+                        <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
+                          <div className="mb-2 font-bold text-violet-300">決議事項</div>
+                          <ul className="list-disc pl-5 space-y-1 text-slate-200">
+                            {selectedMeeting.review.decisions!.map((a, i) => (
+                              <li key={i}>{a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                       {selectedMeeting.review.action_items.length > 0 && (
                         <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
                           <div className="mb-2 font-bold text-emerald-300">Action Items</div>
@@ -1327,10 +1353,30 @@ export const DashboardApp: React.FC = () => {
                         </div>
                       )}
 
+                      {(selectedMeeting.review.open_questions?.length ?? 0) > 0 && (
+                        <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
+                          <div className="mb-2 font-bold text-amber-300">待釐清事項</div>
+                          <ul className="list-disc pl-5 space-y-1 text-slate-200">
+                            {selectedMeeting.review.open_questions!.map((a, i) => (
+                              <li key={i}>{a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {selectedMeeting.review.minutes_md && (
+                        <details className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
+                          <summary className="cursor-pointer font-bold text-indigo-300">結構化會議紀錄</summary>
+                          <pre className="mt-2 whitespace-pre-wrap font-sans leading-relaxed text-slate-200">
+                            {selectedMeeting.review.minutes_md}
+                          </pre>
+                        </details>
+                      )}
+
                       {selectedMeeting.review.speaking_review.length > 0 && (
                         <div className="space-y-2">
                           <div className="text-xs font-bold text-amber-300">
-                            個人發言軌逐句英文口說復盤與職場改寫
+                            我方發言逐句口說復盤（文法修正與道地改寫）
                           </div>
                           {selectedMeeting.review.speaking_review.map((item, i) => (
                             <div

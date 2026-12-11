@@ -225,12 +225,24 @@ export class LocalStorage {
     if (review) {
       lines.push('## 重點摘要（中文）', review.summary_zh, '');
       lines.push('## Executive Summary (EN)', review.summary_en, '');
+      if (review.key_points && review.key_points.length > 0) {
+        lines.push('## 討論重點', ...review.key_points.map((k) => `- ${k}`), '');
+      }
+      if (review.decisions && review.decisions.length > 0) {
+        lines.push('## 決議事項', ...review.decisions.map((k) => `- ${k}`), '');
+      }
       if (review.action_items.length > 0) {
         lines.push('## Action Items');
         for (const item of review.action_items) {
           lines.push(`- [ ] ${item}`);
         }
         lines.push('');
+      }
+      if (review.open_questions && review.open_questions.length > 0) {
+        lines.push('## 待釐清事項', ...review.open_questions.map((k) => `- ${k}`), '');
+      }
+      if (review.minutes_md) {
+        lines.push('## 結構化會議紀錄', review.minutes_md, '');
       }
       if (review.speaking_review.length > 0) {
         lines.push('## 口說復盤與職場英文改寫');

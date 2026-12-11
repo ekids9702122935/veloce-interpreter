@@ -704,6 +704,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         type: 'generate_review',
         request_id: requestId,
         utterances,
+        mode: get().config?.copilot_mode === 'meeting' ? 'meeting' : 'interview',
       });
     });
   },

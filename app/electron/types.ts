@@ -93,6 +93,11 @@ export interface MeetingReviewReport {
   summary_en: string;
   action_items: string[];
   speaking_review: SpeakingReviewItem[];
+  /** Meeting-mode reports only (absent on older reports). */
+  key_points?: string[];
+  decisions?: string[];
+  open_questions?: string[];
+  minutes_md?: string;
 }
 
 export interface MeetingRecord {

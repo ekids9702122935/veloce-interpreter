@@ -1002,45 +1002,82 @@ pub async fn generate_meeting_review(
     http: &reqwest::Client,
     cfg: &EngineConfig,
     utterances: &[TranscriptEntry],
+    mode: &str,
 ) -> Result<MeetingReviewReport> {
     if utterances.is_empty() {
         return Err(anyhow!("No utterances found for this meeting"));
     }
+    let interview = mode != "meeting";
+    let has_user_lines = utterances.iter().any(|u| u.speaker != "remote");
     let transcript_block = utterances
         .iter()
         .map(|u| {
-            let role = if u.speaker == "remote" { "Remote" } else { "User" };
+            let role = if u.speaker == "remote" {
+                match u.speaker_label.as_deref() {
+                    None | Some("") => "Remote".to_string(),
+                    Some(l) => format!("Remote {l}"),
+                }
+            } else {
+                "User".to_string()
+            };
             format!("[{role}] {}", u.original)
         })
         .collect::<Vec<_>>()
         .join("\n");
 
-    let system_prompt = "You are a senior bilingual meeting analyst and English speaking coach. \
+    let system_prompt = if interview {
+        let review_rule = if has_user_lines {
+            "Focus speaking_review on up to 12 substantive lines that start with [User] ONLY. Never review [Remote] lines."
+        } else {
+            "The transcript has no [User] lines, so speaking_review MUST be an empty array []."
+        };
+        format!(
+            "You are a senior bilingual meeting analyst and English speaking coach. \
 Analyze the transcript and return ONLY valid JSON matching this schema:\n\
-{\n\
+{{\n\
   \"summary_zh\": \"Traditional Chinese executive summary\",\n\
   \"summary_en\": \"English executive summary\",\n\
   \"action_items\": [\"item 1\", \"item 2\"],\n\
   \"speaking_review\": [\n\
-    {\n\
+    {{\n\
       \"original\": \"exact sentence spoken by [User]\",\n\
       \"corrected\": \"grammatically corrected English version (or English translation if User spoke Chinese)\",\n\
       \"natural_business\": \"more idiomatic, polished workplace/interview English\",\n\
       \"explanation\": \"brief explanation in Traditional Chinese\"\n\
-    }\n\
+    }}\n\
   ]\n\
+}}\n\
+{review_rule} Output raw JSON only, no markdown fences."
+        )
+    } else {
+        "You are a professional meeting secretary. Turn the transcript into meeting minutes. \
+Use only what is actually said; never invent decisions, owners, deadlines or numbers. If something is not stated, omit it. \
+Return ONLY valid JSON matching this schema (write all values in Traditional Chinese, keep names, product names and technical terms in their original spelling):\n\
+{\n\
+  \"summary_zh\": \"3-5 sentence executive summary\",\n\
+  \"summary_en\": \"the same summary in English\",\n\
+  \"key_points\": [\"key discussion point\"],\n\
+  \"decisions\": [\"decision that was made\"],\n\
+  \"action_items\": [\"task - owner: X (only if stated) - due: Y (only if stated)\"],\n\
+  \"open_questions\": [\"unresolved question or risk\"],\n\
+  \"minutes_md\": \"structured minutes in Markdown: ## 議題 / ## 討論重點 / ## 決議 / ## 待辦事項 / ## 待釐清事項; omit empty sections\"\n\
 }\n\
-Focus speaking_review on up to 12 substantive [User] utterances. Output raw JSON only, no markdown fences.";
+Do NOT include any speaking-correction or language-coaching content. Output raw JSON only, no markdown fences."
+            .to_string()
+    };
 
     let mut raw = String::new();
-    stream_chat(http, cfg, system_prompt, &transcript_block, |d| {
+    stream_chat(http, cfg, &system_prompt, &transcript_block, |d| {
         raw.push_str(&d);
     })
     .await?;
 
     let cleaned = extract_json_object(&raw);
-    let report: MeetingReviewReport = serde_json::from_str(cleaned)
+    let mut report: MeetingReviewReport = serde_json::from_str(cleaned)
         .map_err(|e| anyhow!("Failed to parse review JSON: {e}. Raw: {cleaned}"))?;
+    if !interview || !has_user_lines {
+        report.speaking_review.clear();
+    }
     Ok(report)
 }
 

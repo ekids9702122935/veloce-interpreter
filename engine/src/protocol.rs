@@ -165,10 +165,27 @@ pub struct SpeakingReviewItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeetingReviewReport {
+    #[serde(default)]
     pub summary_zh: String,
+    #[serde(default)]
     pub summary_en: String,
+    #[serde(default)]
     pub action_items: Vec<String>,
+    #[serde(default)]
     pub speaking_review: Vec<SpeakingReviewItem>,
+    /// Meeting mode only.
+    #[serde(default)]
+    pub key_points: Vec<String>,
+    #[serde(default)]
+    pub decisions: Vec<String>,
+    #[serde(default)]
+    pub open_questions: Vec<String>,
+    #[serde(default)]
+    pub minutes_md: String,
+}
+
+fn default_review_mode() -> String {
+    "interview".into()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -201,6 +218,9 @@ pub enum ClientCommand {
     GenerateReview {
         request_id: String,
         utterances: Vec<TranscriptEntry>,
+        /// "meeting" = professional minutes only; "interview" = adds sentence-by-sentence speaking review.
+        #[serde(default = "default_review_mode")]
+        mode: String,
     },
     SpeakTest {
         direction: String, // "incoming" (headphones) | "outgoing" (virtual mic)

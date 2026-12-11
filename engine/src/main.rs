@@ -363,12 +363,13 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
         ClientCommand::GenerateReview {
             request_id,
             utterances,
+            mode,
         } => {
             let cfg = state.config.read().await.clone();
             let http = state.http.clone();
             let events = state.events_tx.clone();
             tokio::spawn(async move {
-                match generate_meeting_review(&http, &cfg, &utterances).await {
+                match generate_meeting_review(&http, &cfg, &utterances, &mode).await {
                     Ok(report) => {
                         let _ = events.send(EngineEvent::ReviewResult {
                             request_id,
