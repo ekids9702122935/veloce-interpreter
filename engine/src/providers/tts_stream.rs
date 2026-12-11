@@ -17,6 +17,7 @@ pub fn provider_ready(cfg: &EngineConfig, provider: &str) -> bool {
     match provider {
         "gemini" => !cfg.gemini_api_key.trim().is_empty(),
         "cartesia" => !cfg.cartesia_api_key.trim().is_empty(),
+        "elevenlabs" => !cfg.elevenlabs_api_key.trim().is_empty(),
         "openai" => !cfg.openai_api_key.trim().is_empty(),
         _ => false,
     }
@@ -37,6 +38,7 @@ pub async fn stream_tts(
     crate::usage::record(provider, "tts_chars", text.chars().count() as f64);
     match provider {
         "cartesia" => stream_cartesia(http, cfg, text, lang, first_audio_timeout, on_chunk).await,
+        "elevenlabs" => stream_elevenlabs(http, cfg, text, lang, first_audio_timeout, on_chunk).await,
         "gemini" => stream_gemini(http, cfg, text, lang, first_audio_timeout, on_chunk).await,
         "openai" => stream_openai(http, cfg, text, first_audio_timeout, on_chunk).await,
         other => Err(anyhow!("Unsupported TTS provider: {other}")),
@@ -143,7 +145,10 @@ async fn stream_cartesia(
     if cfg.cartesia_api_key.trim().is_empty() {
         return Err(anyhow!("Cartesia API key is not configured"));
     }
-    let vid = if cfg.use_cloned_voice && !cfg.cloned_voice_id.trim().is_empty() {
+    let vid = if cfg.use_cloned_voice
+        && cfg.cloned_voice_owner() == "cartesia"
+        && !cfg.cloned_voice_id.trim().is_empty()
+    {
         cfg.cloned_voice_id.trim()
     } else if cfg.cartesia_voice_id.trim().is_empty() {
         "a0e99841-438c-4a64-b679-ae501e7d6091"
@@ -164,6 +169,52 @@ async fn stream_cartesia(
         .header("Cartesia-Version", "2024-06-10")
         .json(&body);
     let resp = send_with_timeout(req, first_audio_timeout, "Cartesia").await?;
+    pump_raw_pcm(resp, 24_000, started, first_audio_timeout, on_chunk).await
+}
+
+async fn stream_elevenlabs(
+    http: &reqwest::Client,
+    cfg: &EngineConfig,
+    text: &str,
+    lang: &str,
+    first_audio_timeout: Duration,
+    on_chunk: ChunkFn<'_>,
+) -> Result<()> {
+    if cfg.elevenlabs_api_key.trim().is_empty() {
+        return Err(anyhow!("ElevenLabs API key is not configured"));
+    }
+    let voice = if cfg.use_cloned_voice
+        && cfg.cloned_voice_owner() == "elevenlabs"
+        && !cfg.cloned_voice_id.trim().is_empty()
+    {
+        cfg.cloned_voice_id.trim()
+    } else {
+        cfg.elevenlabs_voice_id.trim()
+    };
+    if !crate::providers::elevenlabs::is_valid_voice_id(voice) {
+        return Err(anyhow!("ElevenLabs voice id is missing or invalid"));
+    }
+    let model = if cfg.elevenlabs_model.trim().is_empty() {
+        "eleven_v4_turbo"
+    } else {
+        cfg.elevenlabs_model.trim()
+    };
+    let mut body = json!({ "text": text, "model_id": model });
+    // language_code is not accepted by the older multilingual_v2 model.
+    if model != "eleven_multilingual_v2" {
+        let code: String = lang.chars().take(2).collect::<String>().to_lowercase();
+        if code.len() == 2 {
+            body["language_code"] = json!(code);
+        }
+    }
+    let started = Instant::now();
+    let req = http
+        .post(format!(
+            "https://api.elevenlabs.io/v1/text-to-speech/{voice}/stream?output_format=pcm_24000"
+        ))
+        .header("xi-api-key", cfg.elevenlabs_api_key.trim())
+        .json(&body);
+    let resp = send_with_timeout(req, first_audio_timeout, "ElevenLabs").await?;
     pump_raw_pcm(resp, 24_000, started, first_audio_timeout, on_chunk).await
 }
 

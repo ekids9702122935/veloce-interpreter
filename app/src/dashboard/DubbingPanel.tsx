@@ -11,6 +11,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { t as tr, useLang } from '../i18n';
 import '../i18n/dubbingStrings';
+import { consentFor, scriptFor } from './voiceScripts';
 
 const VB_CABLE_URL = 'https://vb-audio.com/Cable/';
 
@@ -348,7 +349,7 @@ export function DubbingPanel() {
               value={config.tts_fallback_provider}
               onChange={(e) =>
                 void updateConfig({
-                  tts_fallback_provider: e.target.value as '' | 'gemini' | 'cartesia' | 'openai',
+                  tts_fallback_provider: e.target.value as '' | 'gemini' | 'cartesia' | 'elevenlabs' | 'openai',
                 })
               }
               className="w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5"
@@ -356,6 +357,7 @@ export function DubbingPanel() {
               <option value="">{tr('不使用備援')}</option>
               <option value="gemini">Gemini</option>
               <option value="cartesia">Cartesia</option>
+              <option value="elevenlabs">ElevenLabs</option>
               <option value="openai">OpenAI</option>
             </select>
           </label>
@@ -436,20 +438,11 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-const CONSENT_TEXT: Record<string, string> = {
-  'zh-TW': '我同意使用我的聲音建立 AI 語音。這是我自己的聲音，只用於我自己的會議翻譯。',
-  'zh-CN': '我同意使用我的声音创建 AI 语音。这是我自己的声音，只用于我自己的会议翻译。',
-  en: 'I agree to create an AI voice from my own voice. This is my own voice, and I will only use it for my own meeting translation.',
-  ja: '私は自分の声を使って AI 音声を作成することに同意します。これは私自身の声であり、自分の会議の翻訳にのみ使用します。',
-  ko: '저는 제 목소리로 AI 음성을 만드는 것에 동의합니다. 이것은 제 목소리이며, 제 회의 번역에만 사용하겠습니다.',
-  es: 'Acepto crear una voz de IA a partir de mi propia voz. Esta es mi voz y solo la usaré para la traducción de mis propias reuniones.',
-};
-
-function consentFor(lang: string): string {
-  if (CONSENT_TEXT[lang]) return CONSENT_TEXT[lang];
-  const base = lang.split('-')[0];
-  return CONSENT_TEXT[base] ?? CONSENT_TEXT.en;
-}
+const PROVIDERS = {
+  cartesia: { label: 'Cartesia', minSec: 10, goodSec: 30 },
+  elevenlabs: { label: 'ElevenLabs', minSec: 30, goodSec: 90 },
+} as const;
+type CloneProvider = keyof typeof PROVIDERS;
 
 /** Clone the user's own voice so the meeting hears the translation in it. Own voice only, with consent. */
 function VoiceCloneCard() {
@@ -465,12 +458,25 @@ function VoiceCloneCard() {
     forgetClonedVoice,
   } = useAppStore();
   const [agreed, setAgreed] = React.useState(false);
+  const [provider, setProvider] = React.useState<CloneProvider>('cartesia');
+  const [idx, setIdx] = React.useState(0); // 0 = consent statement, 1.. = prompt sentences
+  React.useEffect(() => {
+    if (voiceRecording.active) setIdx(0);
+  }, [voiceRecording.active]);
   if (!config) return null;
 
   const hasVoice = config.cloned_voice_id.trim() !== '';
+  const owner: CloneProvider = config.cloned_voice_provider === 'elevenlabs' ? 'elevenlabs' : 'cartesia';
+  const spec = PROVIDERS[provider];
+  const sentences = scriptFor(config.user_lang);
   const statement = consentFor(config.user_lang);
-  const enoughSeconds = voiceRecording.seconds >= 10;
-  const noKey = config.cartesia_api_key.trim() === '';
+  const total = sentences.length + 1;
+  const current = idx === 0 ? statement : sentences[Math.min(idx - 1, sentences.length - 1)];
+  const secs = voiceRecording.seconds;
+  const enoughSeconds = secs >= spec.minSec;
+  const goodSeconds = secs >= spec.goodSec;
+  const key = provider === 'elevenlabs' ? config.elevenlabs_api_key : config.cartesia_api_key;
+  const noKey = key.trim() === '';
 
   const resultText = (): { bad: boolean; text: string } | null => {
     if (!voiceClone || voiceClone.pending) return null;
@@ -478,13 +484,18 @@ function VoiceCloneCard() {
       case 'ok':
         return voiceClone.action === 'clone'
           ? { bad: false, text: tr('聲音已建立，之後對方聽到的翻譯會是你的聲音。') }
-          : { bad: false, text: tr('已在 Cartesia 刪除這個聲音，Veloce 也已移除紀錄。') };
+          : { bad: false, text: tr('已在服務商刪除這個聲音，Veloce 也已移除紀錄。') };
       case 'no_consent':
         return { bad: true, text: tr('需要勾選同意聲明才能建立聲音。') };
       case 'too_short':
-        return { bad: true, text: tr('錄音太短（至少約 10 秒），請再錄一次。') };
+        return { bad: true, text: tr('錄音太短，請再錄一次，並多念幾句。') };
       case 'no_key':
-        return { bad: true, text: tr('請先在設定填入 Cartesia API 金鑰。') };
+        return { bad: true, text: tr('請先在設定填入這個服務商的 API 金鑰。') };
+      case 'needs_verification':
+        return {
+          bad: true,
+          text: tr('聲音已建立，但 ElevenLabs 要求先完成驗證才能使用。請到 ElevenLabs 網站完成驗證，或在這裡刪除它。'),
+        };
       default:
         return { bad: true, text: tr('失敗：{0}', [voiceClone.detail ?? voiceClone.code]) };
     }
@@ -495,14 +506,14 @@ function VoiceCloneCard() {
     <div className="space-y-2.5 rounded-xl border border-white/10 bg-slate-950/60 p-3.5 text-xs">
       <div className="font-semibold text-slate-100">{tr('我的聲音（聲音複製，選用）')}</div>
       <div className="text-[11px] text-slate-400">
-        {tr('用 Cartesia 複製你自己的聲音，讓對方聽到的翻譯是你的聲音。只能複製你自己的聲音；錄音直接上傳給 Cartesia，Veloce 只保存聲音 ID，不會把錄音存到硬碟。使用時請遵守 Cartesia 的服務條款與當地法規。')}
+        {tr('複製你自己的聲音，讓對方聽到的翻譯是你的聲音。只能複製你自己的聲音；錄音直接上傳給你選的服務商，Veloce 只保存聲音 ID，不會把錄音存到硬碟。使用時請遵守該服務商的服務條款與當地法規。')}
       </div>
 
-      {hasVoice ? (
+      {hasVoice || voiceClone?.code === 'needs_verification' ? (
         <>
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-200">
-              {tr('已建立聲音（ID 結尾 {0}）', [config.cloned_voice_id.slice(-6)])}
+              {tr('已建立聲音：{0}（ID 結尾 {1}）', [PROVIDERS[owner].label, config.cloned_voice_id.slice(-6)])}
             </span>
             <label className="flex cursor-pointer items-center gap-2">
               <span>{tr('代發聲使用我的聲音')}</span>
@@ -519,11 +530,11 @@ function VoiceCloneCard() {
               />
             </label>
           </div>
-          {config.use_cloned_voice && config.tts_provider !== 'cartesia' && (
+          {config.use_cloned_voice && config.tts_provider !== owner && (
             <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 p-2 text-amber-200">
-              <span>{tr('複製的聲音只有在語音合成供應商是 Cartesia 時才會生效。')}</span>
-              <button className={btn} onClick={() => void updateConfig({ tts_provider: 'cartesia' })}>
-                {tr('改用 Cartesia')}
+              <span>{tr('複製的聲音只有在語音合成供應商是 {0} 時才會生效。', [PROVIDERS[owner].label])}</span>
+              <button className={btn} onClick={() => void updateConfig({ tts_provider: owner })}>
+                {tr('改用 {0}', [PROVIDERS[owner].label])}
               </button>
             </div>
           )}
@@ -532,7 +543,7 @@ function VoiceCloneCard() {
               className={btn + ' text-rose-200'}
               disabled={voiceClone?.pending}
               onClick={() => {
-                if (window.confirm(tr('要刪除你的複製聲音嗎？會同時在 Cartesia 刪除，無法復原。'))) {
+                if (window.confirm(tr('要刪除你的複製聲音嗎？會同時在服務商刪除，無法復原。'))) {
                   deleteClonedVoice();
                 }
               }}
@@ -548,6 +559,33 @@ function VoiceCloneCard() {
         </>
       ) : (
         <>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {(Object.keys(PROVIDERS) as CloneProvider[]).map((p) => (
+              <label
+                key={p}
+                className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 ${
+                  provider === p ? 'border-cyan-400/60 bg-cyan-500/10' : 'border-white/10'
+                } ${voiceRecording.active ? 'opacity-60' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="clone-provider"
+                  checked={provider === p}
+                  disabled={voiceRecording.active}
+                  onChange={() => setProvider(p)}
+                  className="mt-0.5 accent-cyan-500"
+                />
+                <span>
+                  <b>{PROVIDERS[p].label}</b>
+                  <span className="block text-[10px] text-slate-400">
+                    {p === 'cartesia'
+                      ? tr('約 30 秒就夠，上傳快；需要 Cartesia 帳號。')
+                      : tr('建議錄 1 到 2 分鐘，音色更像；需要付費方案的 ElevenLabs 帳號。')}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
           <label className="flex cursor-pointer items-start gap-2">
             <input
               type="checkbox"
@@ -558,29 +596,63 @@ function VoiceCloneCard() {
             />
             <span>{tr('這是我自己的聲音，我同意用它建立 AI 語音，只用於我自己的會議翻譯。')}</span>
           </label>
-          <div className="rounded-lg bg-slate-900 p-2.5 text-slate-200">
-            <div className="mb-1 text-[10px] text-slate-400">{tr('錄音時請先念出這段聲明，再自然地多說幾句（總共約 10 到 30 秒）：')}</div>
-            {statement}
-          </div>
           {noKey && (
-            <div className="text-amber-300">{tr('請先在設定填入 Cartesia API 金鑰。')}</div>
+            <div className="text-amber-300">{tr('請先在設定填入這個服務商的 API 金鑰。')}</div>
+          )}
+          {!voiceRecording.active && (
+            <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-400">
+              <li>{tr('找安靜的地方，麥克風離嘴巴約一個拳頭，用平常開會的語氣與速度。')}</li>
+              <li>{tr('按「開始錄音」後，畫面會依序給你要念的句子，照著念就好，不用自己想。')}</li>
+              <li>{tr('念錯可以接著念下一句，不必重來；咳嗽或停頓太久時換一句再念。')}</li>
+            </ul>
           )}
           {voiceRecording.active ? (
-            <div className="space-y-2">
-              <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full bg-rose-400 transition-all duration-100"
-                  style={{ width: `${Math.min(100, voiceRecording.level * 400)}%` }}
-                />
+            <div className="space-y-2.5">
+              <div className="rounded-lg border border-cyan-400/40 bg-slate-900 p-3">
+                <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-400">
+                  <span>
+                    {idx === 0
+                      ? tr('第 1 步：先念出這段同意聲明')
+                      : tr('第 {0} / {1} 句', [idx, sentences.length])}
+                  </span>
+                  <span>{tr('錄音中… {0} 秒', [secs.toFixed(0)])}</span>
+                </div>
+                <div className="text-base leading-relaxed text-slate-50">{current}</div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button className={btn} disabled={idx === 0} onClick={() => setIdx((i) => Math.max(0, i - 1))}>
+                    {tr('上一句')}
+                  </button>
+                  <button
+                    className={btn + ' bg-cyan-600/40'}
+                    onClick={() => setIdx((i) => (i >= total - 1 ? 1 : i + 1))}
+                  >
+                    {idx >= total - 1 ? tr('從頭再念一輪') : tr('下一句')}
+                  </button>
+                </div>
               </div>
-              <div className="text-slate-300">
-                {tr('錄音中… {0} 秒', [voiceRecording.seconds.toFixed(0)])}
+              <div>
+                <div className="relative h-2.5 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all ${goodSeconds ? 'bg-emerald-400' : enoughSeconds ? 'bg-amber-400' : 'bg-rose-400'}`}
+                    style={{ width: `${Math.min(100, (secs / spec.goodSec) * 100)}%` }}
+                  />
+                </div>
+                <div className="mt-1 flex justify-between text-[10px] text-slate-400">
+                  <span>{tr('至少 {0} 秒才能建立', [spec.minSec])}</span>
+                  <span>{goodSeconds ? tr('時間足夠了，可以完成') : tr('建議 {0} 秒以上', [spec.goodSec])}</span>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full bg-sky-400 transition-all duration-100"
+                    style={{ width: `${Math.min(100, voiceRecording.level * 400)}%` }}
+                  />
+                </div>
               </div>
               <div className="flex gap-2">
                 <button
                   className={btn + ' bg-emerald-600/40'}
                   disabled={!enoughSeconds}
-                  onClick={() => finishVoiceRecord(agreed, config.user_lang)}
+                  onClick={() => finishVoiceRecord(agreed, config.user_lang, provider)}
                 >
                   {tr('完成並建立聲音')}
                 </button>

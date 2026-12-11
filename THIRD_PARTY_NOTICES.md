@@ -26,5 +26,5 @@ Veloce 使用下列開源套件，各套件依其授權條款提供。這份清�
 ## 外部軟體與服務（未隨附）
 
 - **VB-CABLE**（VB-Audio Software）為捐贈軟體，本專案不重新散布，請使用者自行從官網下載。
-- Gemini、OpenAI、Deepgram、Groq、Cartesia 等 AI 服務由使用者自行申請金鑰，並受各服務條款約束。
+- Gemini、OpenAI、Deepgram、Groq、Cartesia、ElevenLabs 等 AI 服務由使用者自行申請金鑰，並受各服務條款約束。
 - Gemini TTS 的預設聲音名稱（Kore、Puck、Charon、Aoede）屬於 Google 的服務設定。

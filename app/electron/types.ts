@@ -6,7 +6,7 @@ export interface EngineConfig {
 
   asr_provider: 'gemini_live' | 'gemini' | 'deepgram' | 'assemblyai' | 'openai';
   llm_provider: 'gemini' | 'openai' | 'groq' | 'ollama';
-  tts_provider: 'gemini' | 'cartesia' | 'openai';
+  tts_provider: 'gemini' | 'cartesia' | 'elevenlabs' | 'openai';
 
   gemini_api_key: string;
   gemini_model: string;
@@ -32,6 +32,9 @@ export interface EngineConfig {
 
   cartesia_api_key: string;
   cartesia_voice_id: string;
+  elevenlabs_api_key: string;
+  elevenlabs_model: string;
+  elevenlabs_voice_id: string;
 
   mic_device: string | null;
   headphone_device: string | null;
@@ -53,12 +56,13 @@ export interface EngineConfig {
   self_monitor_volume: number;
   disclosure_enabled: boolean;
   disclosure_text: string;
-  tts_fallback_provider: '' | 'gemini' | 'cartesia' | 'openai';
+  tts_fallback_provider: '' | 'gemini' | 'cartesia' | 'elevenlabs' | 'openai';
   dub_fallback_original: boolean;
   dub_max_backlog_ms: number;
   dub_first_audio_timeout_ms: number;
   use_cloned_voice: boolean;
   cloned_voice_id: string;
+  cloned_voice_provider: '' | 'cartesia' | 'elevenlabs';
   auto_copilot_on_question: boolean;
   copilot_mode: 'interview' | 'meeting';
 }
@@ -171,6 +175,9 @@ export const DEFAULT_CONFIG: EngineConfig = {
   ollama_model: 'qwen2.5:7b',
   cartesia_api_key: '',
   cartesia_voice_id: 'a0e99841-438c-4a64-b679-ae501e7d6091',
+  elevenlabs_api_key: '',
+  elevenlabs_model: 'eleven_v4_turbo',
+  elevenlabs_voice_id: '21m00Tcm4TlvDq8ikWAM',
   mic_device: null,
   headphone_device: null,
   virtual_mic_device: null,
@@ -195,6 +202,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   dub_first_audio_timeout_ms: 4000,
   use_cloned_voice: false,
   cloned_voice_id: '',
+  cloned_voice_provider: '',
   auto_copilot_on_question: true,
   copilot_mode: 'interview',
 };

@@ -9,6 +9,7 @@ export interface SecretKeys {
   openai_api_key: string;
   groq_api_key: string;
   cartesia_api_key: string;
+  elevenlabs_api_key: string;
 }
 
 const EMPTY_SECRETS: SecretKeys = {
@@ -18,6 +19,7 @@ const EMPTY_SECRETS: SecretKeys = {
   openai_api_key: '',
   groq_api_key: '',
   cartesia_api_key: '',
+  elevenlabs_api_key: '',
 };
 
 interface StoredSecretEnvelope {

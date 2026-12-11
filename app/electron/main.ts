@@ -62,6 +62,7 @@ function loadMergedConfig(): EngineConfig {
     openai_api_key: secrets.openai_api_key,
     groq_api_key: secrets.groq_api_key,
     cartesia_api_key: secrets.cartesia_api_key,
+    elevenlabs_api_key: secrets.elevenlabs_api_key,
   };
 }
 
@@ -73,6 +74,7 @@ function saveSplitConfig(cfg: EngineConfig): EngineConfig {
     openai_api_key: cfg.openai_api_key,
     groq_api_key: cfg.groq_api_key,
     cartesia_api_key: cfg.cartesia_api_key,
+    elevenlabs_api_key: cfg.elevenlabs_api_key,
   });
 
   const nonSecret: Record<string, unknown> = { ...cfg, _v2_flash_migrated: true };
@@ -82,6 +84,7 @@ function saveSplitConfig(cfg: EngineConfig): EngineConfig {
   delete nonSecret.openai_api_key;
   delete nonSecret.groq_api_key;
   delete nonSecret.cartesia_api_key;
+  delete nonSecret.elevenlabs_api_key;
 
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
   fs.writeFileSync(getConfigPath(), JSON.stringify(nonSecret, null, 2), 'utf8');

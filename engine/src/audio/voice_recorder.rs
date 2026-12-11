@@ -8,7 +8,9 @@ use std::time::Instant;
 
 use crate::audio::devices::find_input_device;
 
-pub const MAX_SECONDS: usize = 60;
+pub const MAX_SECONDS: usize = 150;
+/// Clips are uploaded at this rate (mono, 16-bit) to keep them small.
+const UPLOAD_RATE: u32 = 24_000;
 
 pub struct VoiceRecorder {
     pub sample_rate: u32,
@@ -98,7 +100,7 @@ impl VoiceRecorder {
 
     /// (recent level 0..1, seconds recorded so far)
     pub fn meter(&self) -> (f32, f32) {
-        let v = self.samples.lock().map(|g| g.clone()).unwrap_or_default();
+        let Ok(v) = self.samples.lock() else { return (0.0, 0.0) };
         let secs = v.len() as f32 / self.sample_rate.max(1) as f32;
         let tail = &v[v.len().saturating_sub(self.sample_rate as usize / 8)..];
         let rms = if tail.is_empty() {
@@ -123,7 +125,12 @@ impl VoiceRecorder {
         }
         let v = self.samples.lock().map(|g| g.clone()).unwrap_or_default();
         let secs = v.len() as f32 / self.sample_rate.max(1) as f32;
-        (encode_wav(&v, self.sample_rate), secs)
+        // Downsample to the upload rate (linear, stateful) so a long clip stays well under size limits.
+        let pcm: Vec<i16> = v.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect();
+        let mut rs = crate::audio::output_mixer::StreamResampler::new(self.sample_rate, UPLOAD_RATE);
+        let mut out = Vec::with_capacity(pcm.len() * UPLOAD_RATE as usize / self.sample_rate.max(1) as usize + 8);
+        rs.process(&pcm, 1.0, &mut out);
+        (encode_wav(&out, UPLOAD_RATE), secs)
     }
 }
 

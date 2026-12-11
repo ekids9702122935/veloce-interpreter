@@ -144,7 +144,7 @@ interface AppState {
   clearDubbing: () => void;
   startVoiceRecord: () => void;
   cancelVoiceRecord: () => void;
-  finishVoiceRecord: (consent: boolean, language: string) => void;
+  finishVoiceRecord: (consent: boolean, language: string, provider: 'cartesia' | 'elevenlabs') => void;
   deleteClonedVoice: () => void;
   forgetClonedVoice: () => Promise<void>;
   testVirtualMic: () => void;
@@ -560,12 +560,24 @@ export const useAppStore = create<AppState>((set, get) => ({
                 },
               });
               const id = (msg.voice_id as string | null) ?? '';
+              const provider = (msg.provider === 'elevenlabs' ? 'elevenlabs' : 'cartesia') as
+                | 'cartesia'
+                | 'elevenlabs';
               if (action === 'clone' && ok && id) {
                 // Keep only the provider-side id; the recording itself never leaves memory.
                 void get().updateConfig({
                   cloned_voice_id: id,
+                  cloned_voice_provider: provider,
                   use_cloned_voice: true,
                   disclosure_enabled: true,
+                  tts_provider: provider,
+                });
+              } else if (action === 'clone' && msg.code === 'needs_verification' && id) {
+                // The voice exists but cannot be used until verified; keep the id so it can be deleted.
+                void get().updateConfig({
+                  cloned_voice_id: id,
+                  cloned_voice_provider: provider,
+                  use_cloned_voice: false,
                 });
               } else if (action === 'delete' && ok) {
                 void get().updateConfig({ cloned_voice_id: '', use_cloned_voice: false });
@@ -892,19 +904,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     sendWs({ type: 'voice_record_cancel' });
   },
 
-  finishVoiceRecord: (consent, language) => {
+  finishVoiceRecord: (consent, language, provider) => {
     set({
       voiceRecording: { active: false, level: 0, seconds: 0 },
       voiceClone: { pending: true, action: 'clone', code: '', detail: null },
     });
-    sendWs({ type: 'voice_record_stop', consent, language });
+    sendWs({ type: 'update_config', config: get().config });
+    sendWs({ type: 'voice_record_stop', consent, language, provider });
   },
 
   deleteClonedVoice: () => {
-    const id = get().config?.cloned_voice_id;
-    if (!id) return;
+    const cfg = get().config;
+    const id = cfg?.cloned_voice_id;
+    if (!cfg || !id) return;
     set({ voiceClone: { pending: true, action: 'delete', code: '', detail: null } });
-    sendWs({ type: 'delete_cloned_voice', voice_id: id });
+    sendWs({ type: 'update_config', config: cfg });
+    sendWs({
+      type: 'delete_cloned_voice',
+      voice_id: id,
+      provider: cfg.cloned_voice_provider || 'cartesia',
+    });
   },
 
   forgetClonedVoice: async () => {

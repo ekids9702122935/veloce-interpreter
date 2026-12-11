@@ -1,6 +1,7 @@
 pub mod cartesia;
 pub mod assemblyai;
 pub mod deepgram;
+pub mod elevenlabs;
 pub mod gemini;
 pub mod gemini_live;
 pub mod openai_compat;
@@ -556,6 +557,7 @@ pub async fn test_provider(
             .await
         }
         "cartesia" => cartesia::test_connection(http, &cfg.cartesia_api_key).await,
+        "elevenlabs" => elevenlabs::test_connection(http, &cfg.elevenlabs_api_key).await,
         other => Err(anyhow!("Unknown provider: {other}")),
     };
     match res {

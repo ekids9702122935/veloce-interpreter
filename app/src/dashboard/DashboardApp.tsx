@@ -474,13 +474,14 @@ export const DashboardApp: React.FC = () => {
                     value={config.tts_provider}
                     onChange={(e) =>
                       void handleSavePatch({
-                        tts_provider: e.target.value as 'gemini' | 'cartesia' | 'openai',
+                        tts_provider: e.target.value as 'gemini' | 'cartesia' | 'elevenlabs' | 'openai',
                       })
                     }
                     className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                   >
                     <option value="gemini">Gemini Audio TTS</option>
                     <option value="cartesia">{tr('Cartesia Sonic (120ms 超低延遲)')}</option>
+                    <option value="elevenlabs">{tr('ElevenLabs（自然多語言，支援聲音複製）')}</option>
                     <option value="openai">OpenAI TTS (gpt-4o-mini-tts)</option>
                   </select>
                 </div>
@@ -634,6 +635,56 @@ export const DashboardApp: React.FC = () => {
                 </button>
               </div>
               <TestResult status={providerTests.cartesia} />
+
+              {/* ElevenLabs */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
+                <div className="md:col-span-2">
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    ElevenLabs API Key
+                  </label>
+                  <input
+                    type="password"
+                    value={config.elevenlabs_api_key}
+                    onChange={(e) =>
+                      void handleSavePatch({ elevenlabs_api_key: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">Voice ID</label>
+                  <input
+                    value={config.elevenlabs_voice_id}
+                    onChange={(e) =>
+                      void handleSavePatch({ elevenlabs_voice_id: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <button
+                  onClick={() => testProvider('elevenlabs')}
+                  className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
+                >
+                  {tr('測試 ElevenLabs')}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
+                <div className="md:col-span-2">
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    {tr('ElevenLabs 語音模型')}
+                  </label>
+                  <select
+                    value={config.elevenlabs_model}
+                    onChange={(e) => void handleSavePatch({ elevenlabs_model: e.target.value })}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  >
+                    <option value="eleven_v4_turbo">{tr('Eleven v4 Turbo（低延遲，推薦）')}</option>
+                    <option value="eleven_flash_v2_5">{tr('Eleven Flash v2.5（最快、最便宜）')}</option>
+                    <option value="eleven_multilingual_v2">{tr('Eleven Multilingual v2（穩定，較慢）')}</option>
+                  </select>
+                </div>
+              </div>
+              <TestResult status={providerTests.elevenlabs} />
 
               {/* OpenAI */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">

@@ -504,6 +504,13 @@ mod tests {
         assert!(!cfg.cloned_voice_possible());
         cfg.tts_fallback_provider = "cartesia".into();
         assert!(cfg.cloned_voice_possible());
+        // A voice owned by ElevenLabs is not spoken by Cartesia
+        cfg.cloned_voice_provider = "elevenlabs".into();
+        assert!(!cfg.cloned_voice_possible());
+        cfg.tts_provider = "elevenlabs".into();
+        assert!(cfg.cloned_voice_possible());
+        cfg.cloned_voice_provider = String::new();
+        cfg.tts_fallback_provider = String::new();
         cfg.tts_provider = "cartesia".into();
         cfg.cloned_voice_id = "  ".into();
         assert!(!cfg.cloned_voice_possible());

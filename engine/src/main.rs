@@ -179,9 +179,10 @@ async fn handle_ws_client(stream: tokio::net::TcpStream, state: Arc<AppState>) -
     Ok(())
 }
 
-fn clone_event(action: &str, ok: bool, code: &str, voice_id: Option<String>, detail: Option<String>) -> EngineEvent {
+fn clone_event(action: &str, provider: &str, ok: bool, code: &str, voice_id: Option<String>, detail: Option<String>) -> EngineEvent {
     EngineEvent::VoiceCloneResult {
         action: action.into(),
+        provider: provider.into(),
         ok,
         code: code.into(),
         voice_id,
@@ -494,7 +495,7 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
             {
                 Ok(Ok(rec)) => *guard = Some(rec),
                 Ok(Err(e)) => {
-                    let _ = state.events_tx.send(clone_event("clone", false, "error", None, Some(e.to_string())));
+                    let _ = state.events_tx.send(clone_event("clone", "", false, "error", None, Some(e.to_string())));
                     return;
                 }
                 Err(_) => return,
@@ -518,11 +519,12 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
         ClientCommand::VoiceRecordCancel => {
             state.recorder.lock().await.take();
         }
-        ClientCommand::VoiceRecordStop { consent, language } => {
+        ClientCommand::VoiceRecordStop { consent, language, provider } => {
             let rec = state.recorder.lock().await.take();
             let events = state.events_tx.clone();
+            let provider = if provider == "elevenlabs" { "elevenlabs" } else { "cartesia" };
             let Some(rec) = rec else {
-                let _ = events.send(clone_event("clone", false, "not_recording", None, None));
+                let _ = events.send(clone_event("clone", provider, false, "not_recording", None, None));
                 return;
             };
             let cfg = state.config.read().await.clone();
@@ -530,45 +532,72 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
             tokio::spawn(async move {
                 if !consent {
                     drop(rec);
-                    let _ = events.send(clone_event("clone", false, "no_consent", None, None));
+                    let _ = events.send(clone_event("clone", provider, false, "no_consent", None, None));
                     return;
                 }
-                if cfg.cartesia_api_key.trim().is_empty() {
+                let key = if provider == "elevenlabs" {
+                    cfg.elevenlabs_api_key.clone()
+                } else {
+                    cfg.cartesia_api_key.clone()
+                };
+                if key.trim().is_empty() {
                     drop(rec);
-                    let _ = events.send(clone_event("clone", false, "no_key", None, None));
+                    let _ = events.send(clone_event("clone", provider, false, "no_key", None, None));
                     return;
                 }
                 let (wav, secs) = tokio::task::spawn_blocking(move || rec.finish_wav())
                     .await
                     .unwrap_or_default();
-                if secs < 8.0 {
-                    let _ = events.send(clone_event("clone", false, "too_short", None, None));
+                // ElevenLabs instant clones need noticeably more audio than Cartesia to sound like you.
+                let min_secs = if provider == "elevenlabs" { 30.0 } else { 8.0 };
+                if secs < min_secs {
+                    let _ = events.send(clone_event("clone", provider, false, "too_short", None, None));
                     return;
                 }
-                let lang = crate::providers::tts_stream::cartesia_lang(&language);
                 let name = format!("Veloce voice {}", Utc::now().format("%Y-%m-%d"));
                 // The recording is moved into the request and dropped afterwards; only the id is kept.
-                match crate::providers::cartesia::clone_voice(&http, &cfg.cartesia_api_key, wav, lang, &name).await {
-                    Ok(id) => {
-                        let _ = events.send(clone_event("clone", true, "ok", Some(id), None));
-                    }
+                let res = if provider == "elevenlabs" {
+                    crate::providers::elevenlabs::clone_voice(&http, &key, wav, &name).await
+                } else {
+                    let lang = crate::providers::tts_stream::cartesia_lang(&language);
+                    crate::providers::cartesia::clone_voice(&http, &key, wav, lang, &name).await
+                };
+                let evt = match res {
+                    Ok(id) => clone_event("clone", provider, true, "ok", Some(id), None),
                     Err(e) => {
-                        let _ = events.send(clone_event("clone", false, "error", None, Some(e.to_string())));
+                        let msg = e.to_string();
+                        if let Some(id) = msg.strip_prefix("REQUIRES_VERIFICATION:") {
+                            clone_event("clone", provider, false, "needs_verification", Some(id.to_string()), None)
+                        } else {
+                            clone_event("clone", provider, false, "error", None, Some(msg))
+                        }
                     }
-                }
+                };
+                let _ = events.send(evt);
             });
         }
-        ClientCommand::DeleteClonedVoice { voice_id } => {
-            let key = state.config.read().await.cartesia_api_key.clone();
+        ClientCommand::DeleteClonedVoice { voice_id, provider } => {
+            let cfg = state.config.read().await.clone();
+            let provider = if provider == "elevenlabs" { "elevenlabs" } else { "cartesia" };
+            let key = if provider == "elevenlabs" {
+                cfg.elevenlabs_api_key.clone()
+            } else {
+                cfg.cartesia_api_key.clone()
+            };
             let http = state.http.clone();
             let events = state.events_tx.clone();
             tokio::spawn(async move {
                 let evt = if key.trim().is_empty() {
-                    clone_event("delete", false, "no_key", None, None)
+                    clone_event("delete", provider, false, "no_key", None, None)
                 } else {
-                    match crate::providers::cartesia::delete_voice(&http, &key, &voice_id).await {
-                        Ok(()) => clone_event("delete", true, "ok", Some(voice_id), None),
-                        Err(e) => clone_event("delete", false, "error", Some(voice_id), Some(e.to_string())),
+                    let res = if provider == "elevenlabs" {
+                        crate::providers::elevenlabs::delete_voice(&http, &key, &voice_id).await
+                    } else {
+                        crate::providers::cartesia::delete_voice(&http, &key, &voice_id).await
+                    };
+                    match res {
+                        Ok(()) => clone_event("delete", provider, true, "ok", Some(voice_id), None),
+                        Err(e) => clone_event("delete", provider, false, "error", Some(voice_id), Some(e.to_string())),
                     }
                 };
                 let _ = events.send(evt);

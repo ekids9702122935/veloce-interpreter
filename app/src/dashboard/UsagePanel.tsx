@@ -10,6 +10,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   groq: 'Groq',
   ollama: 'Ollama（本機）',
   cartesia: 'Cartesia',
+  elevenlabs: 'ElevenLabs',
 };
 
 type KindInfo = { label: string; unit: string; priceLabel: string; divisor: number };

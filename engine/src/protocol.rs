@@ -10,7 +10,7 @@ pub struct EngineConfig {
 
     pub asr_provider: String, // "gemini_live" | "gemini" | "deepgram" | "assemblyai" | "openai"
     pub llm_provider: String, // "gemini" | "openai" | "groq" | "ollama"
-    pub tts_provider: String, // "gemini" | "cartesia" | "openai"
+    pub tts_provider: String, // "gemini" | "cartesia" | "elevenlabs" | "openai"
 
     pub gemini_api_key: String,
     pub gemini_model: String,
@@ -40,6 +40,13 @@ pub struct EngineConfig {
 
     pub cartesia_api_key: String,
     pub cartesia_voice_id: String,
+
+    #[serde(default)]
+    pub elevenlabs_api_key: String,
+    #[serde(default = "default_elevenlabs_model")]
+    pub elevenlabs_model: String,
+    #[serde(default = "default_elevenlabs_voice")]
+    pub elevenlabs_voice_id: String,
 
     pub mic_device: Option<String>,
     pub headphone_device: Option<String>,
@@ -98,9 +105,21 @@ pub struct EngineConfig {
     /// Provider-side id of the cloned voice. Veloce never keeps the recording itself.
     #[serde(default)]
     pub cloned_voice_id: String,
+    /// Which provider owns the cloned voice: "cartesia" (also when empty) or "elevenlabs".
+    #[serde(default)]
+    pub cloned_voice_provider: String,
 
     pub auto_copilot_on_question: bool,
     pub copilot_mode: String, // "interview" | "meeting"
+}
+
+fn default_elevenlabs_model() -> String {
+    "eleven_v4_turbo".into()
+}
+
+fn default_elevenlabs_voice() -> String {
+    // "Rachel", one of ElevenLabs' stock voices.
+    "21m00Tcm4TlvDq8ikWAM".into()
 }
 
 fn default_original_mode() -> String {
@@ -136,12 +155,22 @@ fn default_gemini_live_model() -> String {
 }
 
 impl EngineConfig {
-    /// True when a cloned voice may be spoken by the configured Cartesia provider (main or fallback).
+    /// Provider that owns the cloned voice.
+    pub fn cloned_voice_owner(&self) -> &str {
+        if self.cloned_voice_provider == "elevenlabs" {
+            "elevenlabs"
+        } else {
+            "cartesia"
+        }
+    }
+
+    /// True when a cloned voice may be spoken by the configured provider (main or fallback).
     /// While this is true the "AI interpreter" notice cannot be switched off.
     pub fn cloned_voice_possible(&self) -> bool {
+        let owner = self.cloned_voice_owner();
         self.use_cloned_voice
             && !self.cloned_voice_id.trim().is_empty()
-            && (self.tts_provider == "cartesia" || self.tts_fallback_provider == "cartesia")
+            && (self.tts_provider == owner || self.tts_fallback_provider == owner)
     }
 
     pub fn with_defaults() -> Self {
@@ -172,6 +201,9 @@ impl EngineConfig {
             ollama_model: "qwen2.5:7b".into(),
             cartesia_api_key: String::new(),
             cartesia_voice_id: "a0e99841-438c-4a64-b679-ae501e7d6091".into(),
+            elevenlabs_api_key: String::new(),
+            elevenlabs_model: default_elevenlabs_model(),
+            elevenlabs_voice_id: default_elevenlabs_voice(),
             mic_device: None,
             headphone_device: None,
             virtual_mic_device: None,
@@ -196,6 +228,7 @@ impl EngineConfig {
             dub_first_audio_timeout_ms: default_dub_timeout_ms(),
             use_cloned_voice: false,
             cloned_voice_id: String::new(),
+            cloned_voice_provider: String::new(),
             auto_copilot_on_question: true,
             copilot_mode: "interview".into(),
         }
@@ -330,9 +363,14 @@ pub enum ClientCommand {
         consent: bool,
         /// Language the clip was spoken in (ISO code such as "zh-TW").
         language: String,
+        /// "cartesia" | "elevenlabs"
+        #[serde(default)]
+        provider: String,
     },
     DeleteClonedVoice {
         voice_id: String,
+        #[serde(default)]
+        provider: String,
     },
     /// Play a tone into the virtual mic and listen on its capture side to prove the route works.
     TestVirtualMic,
@@ -404,8 +442,9 @@ pub enum EngineEvent {
     VoiceCloneResult {
         /// "clone" | "delete"
         action: String,
+        provider: String,
         ok: bool,
-        /// "ok" | "no_consent" | "too_short" | "no_key" | "not_recording" | "error"
+        /// "ok" | "no_consent" | "too_short" | "no_key" | "not_recording" | "needs_verification" | "error"
         code: String,
         voice_id: Option<String>,
         detail: Option<String>,
