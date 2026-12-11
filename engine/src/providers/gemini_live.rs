@@ -25,8 +25,8 @@ const CANDIDATE_LIVE_MODELS: &[&str] = &[
 
 /// Batch ~30ms of 16kHz 16-bit mono PCM (16_000 * 2 * 0.03 = 960 bytes) per WebSocket frame for snappier first-word latency.
 const LIVE_FRAME_TARGET_BYTES: usize = 960;
-/// Keep 2.0s of recent 16kHz 16-bit mono PCM (64,000 bytes) for seamless hot-swap overlap & stall replay.
-const PREROLL_RING_MAX_BYTES: usize = 64_000;
+/// Keep 6.0s of recent 16kHz 16-bit mono PCM (64,000 bytes) for seamless hot-swap overlap & stall replay.
+const PREROLL_RING_MAX_BYTES: usize = 192_000;
 /// Overlap 1.25s (40,000 bytes) on hot-swaps so any sentence started during TurnComplete's 600ms server VAD window is replayed from its leading silence!
 const HOTSWAP_OVERLAP_BYTES: usize = 40_000;
 /// Pre-warm a fresh standby WebSocket at 38s (or 6 completed turns) and only swap during genuine local VAD silence (`!in_vad`) so active sentences are never clipped.
@@ -35,7 +35,10 @@ const FORCE_ROTATE_AFTER_SECS: u64 = 75;
 /// Swap sockets in a pause only after the speaker has been quiet this long, so the old socket's
 /// not-yet-transcribed audio is never thrown away by a mid-sentence breath.
 const SWAP_QUIET_MS: u128 = 1_500;
-const STALL_WATCHDOG_MS: u128 = 2_600;
+const STALL_WATCHDOG_MS: u128 = 4_000;
+/// On a stall recovery, replay everything the dead socket never answered (the whole stall window plus margin),
+/// otherwise the first seconds of the stalled speech are lost for good.
+const STALL_REPLAY_BYTES: usize = ((STALL_WATCHDOG_MS as usize + 1_500) * 32) as usize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GeminiLiveMsg {
@@ -321,7 +324,7 @@ async fn connect_ready_live_socket(
             continue;
         }
 
-        let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(96);
+        let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(256);
         let (pong_tx, mut pong_rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let (events_tx, events_rx) = mpsc::unbounded_channel::<LiveSocketEvent>();
 
@@ -443,6 +446,7 @@ pub async fn spawn_gemini_live_stream(
 
     let mut candidates = build_model_candidates(&preferred_model);
     let mut ever_connected = false;
+    let mut replay_bytes_on_connect: usize = 44_800;
     let mut preroll_ring: VecDeque<u8> = VecDeque::with_capacity(PREROLL_RING_MAX_BYTES + 2048);
     let mut audio_batch: Vec<u8> = Vec::with_capacity(LIVE_FRAME_TARGET_BYTES * 2);
 
@@ -475,8 +479,9 @@ pub async fn spawn_gemini_live_stream(
 
         // If we reconnected after a stall/drop with recent speech in preroll_ring, replay 1.4s so words aren't lost!
         if vad_active.load(Ordering::Relaxed) && !preroll_ring.is_empty() {
-            replay_preroll_tail(&preroll_ring, 44_800, &active_sock.audio_tx);
+            replay_preroll_tail(&preroll_ring, replay_bytes_on_connect, &active_sock.audio_tx);
         }
+        replay_bytes_on_connect = 44_800;
 
         while pcm_rx.len() > 20 {
             if pcm_rx.try_recv().is_err() {
@@ -744,7 +749,7 @@ pub async fn spawn_gemini_live_stream(
                             tracing::warn!("Gemini Live stall detected ({}ms unanswered VAD), recovering with audio replay!", since.elapsed().as_millis());
                             speech_unanswered_since = None;
                             if let Some(sb) = standby_ready.take() {
-                                replay_preroll_tail(&preroll_ring, 51_200, &sb.audio_tx);
+                                replay_preroll_tail(&preroll_ring, STALL_REPLAY_BYTES, &sb.audio_tx);
                                 let old = std::mem::replace(&mut active_sock, sb);
                                 old.shutdown();
                             } else {
@@ -752,6 +757,7 @@ pub async fn spawn_gemini_live_stream(
                                     t.abort();
                                 }
                                 active_sock.shutdown();
+                                replay_bytes_on_connect = STALL_REPLAY_BYTES;
                                 break;
                             }
                         }
