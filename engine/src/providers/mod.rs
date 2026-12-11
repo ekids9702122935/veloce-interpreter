@@ -326,7 +326,9 @@ Strict rules:\n\
                 &sys,
                 &user_payload,
                 0.1,
-                Some(512),
+                // Models without a disable-thinking switch (e.g. gemini-3.x) spend output tokens on hidden
+                // reasoning; a tight cap would cut the translation off (finishReason MAX_TOKENS).
+                Some(if candidate.contains("2.5") || candidate.contains("2.0") { 512 } else { 4096 }),
                 |delta| {
                     acc.push_str(&delta);
                     let cleaned = clean_translation_output(&acc);

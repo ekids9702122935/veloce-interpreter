@@ -30,8 +30,10 @@ const PREROLL_RING_MAX_BYTES: usize = 192_000;
 /// Overlap 1.25s (40,000 bytes) on hot-swaps so any sentence started during TurnComplete's 600ms server VAD window is replayed from its leading silence!
 const HOTSWAP_OVERLAP_BYTES: usize = 40_000;
 /// Pre-warm a fresh standby WebSocket at 38s (or 6 completed turns) and only swap during genuine local VAD silence (`!in_vad`) so active sentences are never clipped.
-const PREWARM_AFTER_SECS: u64 = 38;
-const FORCE_ROTATE_AFTER_SECS: u64 = 75;
+const PREWARM_AFTER_SECS: u64 = 540;
+/// Sockets are only rotated rarely (every swap risks garbled words at the seam): the sliding-window context
+/// compression keeps one socket healthy, and GoAway / stutter / stall detection still force a swap when needed.
+const FORCE_ROTATE_AFTER_SECS: u64 = 600;
 /// Swap sockets in a pause only after the speaker has been quiet this long, so the old socket's
 /// not-yet-transcribed audio is never thrown away by a mid-sentence breath.
 const SWAP_QUIET_MS: u128 = 1_500;
@@ -717,7 +719,7 @@ pub async fn spawn_gemini_live_stream(
                         .unwrap_or(false);
 
                     // 1. Pre-warm standby session in background at 38s (or 6 turns) before KV-cache fatigue
-                    let needs_prewarm = age_secs >= PREWARM_AFTER_SECS || active_sock.turn_count >= 6;
+                    let needs_prewarm = age_secs >= PREWARM_AFTER_SECS || active_sock.turn_count >= 60;
                     if needs_prewarm && standby_ready.is_none() && standby_task.is_none() {
                         let key_bg = key.clone();
                         let cands_bg = candidates.clone();
@@ -729,7 +731,7 @@ pub async fn spawn_gemini_live_stream(
 
                     // 2. Promote pre-warmed standby ONLY during quiet pause (`!in_vad`), or at hard ceiling (55s) with full 1.25s overlap replay
                     if standby_ready.is_some()
-                        && (quiet_long_enough || (last_transcript_ended_sentence && !in_vad && age_secs >= 60) || age_secs >= FORCE_ROTATE_AFTER_SECS)
+                        && (quiet_long_enough || (last_transcript_ended_sentence && !in_vad && age_secs >= PREWARM_AFTER_SECS + 30) || age_secs >= FORCE_ROTATE_AFTER_SECS)
                     {
                         if let Some(sb) = standby_ready.take() {
                             tracing::info!("Hot-swapping Gemini Live session (age={}s, turns={})", age_secs, active_sock.turn_count);
