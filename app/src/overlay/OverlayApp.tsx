@@ -86,6 +86,9 @@ function formatTimeHHMM(ts: number): string {
   });
 }
 
+// Lines still waiting for a final translation stay in view for at most this long.
+const PENDING_HOLD_MS = 20000;
+
 const STANCE_OPTIONS: { id: ReplyStance; label: string }[] = [
   { id: 'agree', label: '同意' },
   { id: 'disagree', label: '提出異議' },
@@ -186,7 +189,22 @@ export const OverlayApp: React.FC = () => {
     const el = feedContainerRef.current;
     if (el && isPinnedToBottomRef.current) {
       requestAnimationFrame(() => {
-        el.scrollTop = el.scrollHeight;
+        // Never push a line out of view before its final translation has arrived:
+        // hold the view at the oldest unfinished line (ignoring stale ones).
+        const now = Date.now();
+        const pending = transcripts.find(
+          (t) => t.is_final === false && now - t.timestamp_ms < PENDING_HOLD_MS,
+        );
+        const bottom = el.scrollHeight;
+        if (pending) {
+          const row = el.querySelector<HTMLElement>(`[data-tid="${pending.id}"]`);
+          if (row) {
+            const top = row.offsetTop - 6;
+            el.scrollTop = Math.max(0, Math.min(bottom, top));
+            return;
+          }
+        }
+        el.scrollTop = bottom;
       });
     }
   }, [transcripts, activeOverlayTab]);
@@ -225,7 +243,14 @@ export const OverlayApp: React.FC = () => {
 
   // ---------------- Cinema Subtitle Mode (Bottom of Screen) ----------------
   if (overlayMode === 'subtitle') {
-    const visibleLines = transcripts.slice(-2);
+    // Keep the oldest line that is still being translated on screen (plus what follows,
+    // up to 3 lines) so fast speech never pushes an unfinished sentence out of view.
+    const nowTs = Date.now();
+    const pendingIdx = transcripts.findIndex(
+      (t) => t.is_final === false && nowTs - t.timestamp_ms < PENDING_HOLD_MS,
+    );
+    const subStart = pendingIdx >= 0 ? pendingIdx : Math.max(0, transcripts.length - 2);
+    const visibleLines = transcripts.slice(subStart, subStart + 3);
     return (
       <div
         className="flex h-screen w-screen flex-col justify-end bg-transparent px-4 pb-2 select-none"
@@ -921,6 +946,7 @@ export const OverlayApp: React.FC = () => {
                 return (
                   <div
                     key={t.id}
+                    data-tid={t.id}
                     className={`flex flex-col ${isRemote ? 'items-start' : 'items-end'}`}
                   >
                     {/* External Speaker & Timestamp Header */}
