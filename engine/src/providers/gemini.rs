@@ -74,6 +74,11 @@ pub fn build_streaming_asr_request_body(
     })
 }
 
+/// Network errors from reqwest embed the request URL; strip it so nothing sensitive reaches logs or the UI.
+fn redact_req_err(e: reqwest::Error) -> anyhow::Error {
+    anyhow!("Gemini 請求失敗（網路或連線問題）: {}", e.without_url())
+}
+
 pub async fn test_connection(
     http: &reqwest::Client,
     api_key: &str,
@@ -88,8 +93,8 @@ pub async fn test_connection(
         model.trim()
     };
     let started = std::time::Instant::now();
-    let url = format!("{GEMINI_BASE}/{m}?key={}", api_key.trim());
-    let resp = http.get(&url).send().await?;
+    let url = format!("{GEMINI_BASE}/{m}");
+    let resp = http.get(&url).header("x-goog-api-key", api_key.trim()).send().await.map_err(redact_req_err)?;
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
@@ -114,7 +119,7 @@ pub async fn transcribe_and_translate(
     } else {
         model.trim()
     };
-    let url = format!("{GEMINI_BASE}/{m}:generateContent?key={}", api_key.trim());
+    let url = format!("{GEMINI_BASE}/{m}:generateContent");
     let audio_b64 = B64.encode(wav_bytes);
 
     let continuation_hint = match previous_fragment {
@@ -132,7 +137,7 @@ Else return JSON {{is_speech:true, is_complete:(false if trailing mid-sentence e
 
     let body = build_asr_request_body(m, &prompt, &audio_b64);
 
-    let resp = http.post(&url).json(&body).send().await?;
+    let resp = http.post(&url).header("x-goog-api-key", api_key.trim()).json(&body).send().await.map_err(redact_req_err)?;
     let status = resp.status();
     let text = resp.text().await?;
     if !status.is_success() {
@@ -242,10 +247,7 @@ where
     } else {
         model.trim()
     };
-    let url = format!(
-        "{GEMINI_BASE}/{m}:streamGenerateContent?alt=sse&key={}",
-        api_key.trim()
-    );
+    let url = format!("{GEMINI_BASE}/{m}:streamGenerateContent?alt=sse");
     let audio_b64 = B64.encode(wav_bytes);
 
     let prompt = if is_interim_mode || !multi_speaker_enabled {
@@ -298,7 +300,7 @@ Y_OR_N is N if trailing mid-sentence else Y. No markdown."
 
     let max_tokens = if is_interim_mode { 180 } else { 1024 };
     let body = build_streaming_asr_request_body(m, &prompt, &audio_b64, max_tokens);
-    let resp = http.post(&url).json(&body).send().await?;
+    let resp = http.post(&url).header("x-goog-api-key", api_key.trim()).json(&body).send().await.map_err(redact_req_err)?;
     let status = resp.status();
     if !status.is_success() {
         let err_body = resp.text().await.unwrap_or_default();
@@ -311,7 +313,7 @@ Y_OR_N is N if trailing mid-sentence else Y. No markdown."
     let mut last_emitted = String::new();
 
     while let Some(chunk) = stream.next().await {
-        let bytes = chunk?;
+        let bytes = chunk.map_err(redact_req_err)?;
         sse_buf.push_str(&String::from_utf8_lossy(&bytes));
         while let Some(pos) = sse_buf.find('\n') {
             let line = sse_buf[..pos].trim().to_string();
@@ -422,10 +424,7 @@ where
     } else {
         model.trim()
     };
-    let url = format!(
-        "{GEMINI_BASE}/{m}:streamGenerateContent?alt=sse&key={}",
-        api_key.trim()
-    );
+    let url = format!("{GEMINI_BASE}/{m}:streamGenerateContent?alt=sse");
 
     let mut gen_cfg = json!({
         "temperature": temperature
@@ -448,7 +447,7 @@ where
         "generationConfig": gen_cfg
     });
 
-    let resp = http.post(&url).json(&body).send().await?;
+    let resp = http.post(&url).header("x-goog-api-key", api_key.trim()).json(&body).send().await.map_err(redact_req_err)?;
     let status = resp.status();
     if !status.is_success() {
         let err_body = resp.text().await.unwrap_or_default();
@@ -462,7 +461,7 @@ where
         if !stream_done {
             match stream.next().await {
                 Some(chunk) => {
-                    let bytes = chunk?;
+                    let bytes = chunk.map_err(redact_req_err)?;
                     buffer.push_str(&String::from_utf8_lossy(&bytes));
                 }
                 None => {
@@ -529,7 +528,7 @@ pub async fn synthesize_tts(
     } else {
         voice.trim()
     };
-    let url = format!("{GEMINI_BASE}/{m}:generateContent?key={}", api_key.trim());
+    let url = format!("{GEMINI_BASE}/{m}:generateContent");
 
     let prompt = format!(
         "Speak the following {target_lang} sentence naturally and clearly for a live meeting: {text}"
@@ -552,7 +551,7 @@ pub async fn synthesize_tts(
         }
     });
 
-    let resp = http.post(&url).json(&body).send().await?;
+    let resp = http.post(&url).header("x-goog-api-key", api_key.trim()).json(&body).send().await.map_err(redact_req_err)?;
     let status = resp.status();
     let raw = resp.text().await?;
     if !status.is_success() {
