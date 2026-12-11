@@ -152,8 +152,10 @@ pub async fn transcribe_and_translate_segment(
                 http,
                 &cfg.openai_base_url,
                 &cfg.openai_api_key,
+                &cfg.openai_asr_model,
                 wav_bytes,
                 source_lang,
+                &cfg.user_glossary,
             )
             .await?;
             if text.trim().is_empty() {
@@ -444,7 +446,7 @@ where
         "ollama" => {
             openai_compat::stream_chat(
                 http,
-                &cfg.ollama_base_url,
+                &openai_compat::normalize_ollama_base(&cfg.ollama_base_url),
                 "ollama",
                 &cfg.ollama_model,
                 system_prompt,
@@ -509,6 +511,7 @@ pub async fn synthesize_tts(
                 http,
                 &cfg.openai_base_url,
                 &cfg.openai_api_key,
+                &cfg.openai_tts_model,
                 &cfg.openai_tts_voice,
                 text,
             )
@@ -527,19 +530,28 @@ pub async fn test_provider(
         "gemini" => gemini::test_connection(http, &cfg.gemini_api_key, &cfg.gemini_model).await,
         "deepgram" => deepgram::test_connection(http, &cfg.deepgram_api_key).await,
         "assemblyai" => assemblyai::test_connection(http, &cfg.assemblyai_api_key).await,
-        "openai" => {
-            openai_compat::test_connection(http, &cfg.openai_base_url, &cfg.openai_api_key).await
-        }
+        "openai" => openai_compat::test_openai(http, cfg).await,
         "groq" => {
-            openai_compat::test_connection(
+            openai_compat::test_chat_provider(
                 http,
                 "https://api.groq.com/openai/v1",
                 &cfg.groq_api_key,
+                &cfg.groq_model,
+                "Groq",
+                false,
             )
             .await
         }
         "ollama" => {
-            openai_compat::test_connection(http, &cfg.ollama_base_url, "ollama").await
+            openai_compat::test_chat_provider(
+                http,
+                &cfg.ollama_base_url,
+                "ollama",
+                &cfg.ollama_model,
+                "Ollama",
+                true,
+            )
+            .await
         }
         "cartesia" => cartesia::test_connection(http, &cfg.cartesia_api_key).await,
         other => Err(anyhow!("Unknown provider: {other}")),

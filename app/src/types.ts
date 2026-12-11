@@ -21,6 +21,8 @@ export interface EngineConfig {
   openai_api_key: string;
   openai_base_url: string;
   openai_model: string;
+  openai_asr_model: string;
+  openai_tts_model: string;
   openai_tts_voice: string;
 
   groq_api_key: string;

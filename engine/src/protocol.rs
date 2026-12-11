@@ -26,6 +26,10 @@ pub struct EngineConfig {
     pub openai_api_key: String,
     pub openai_base_url: String,
     pub openai_model: String,
+    #[serde(default = "default_openai_asr_model")]
+    pub openai_asr_model: String,
+    #[serde(default = "default_openai_tts_model")]
+    pub openai_tts_model: String,
     pub openai_tts_voice: String,
 
     pub groq_api_key: String,
@@ -99,7 +103,9 @@ impl EngineConfig {
             assemblyai_api_key: String::new(),
             openai_api_key: String::new(),
             openai_base_url: "https://api.openai.com/v1".into(),
-            openai_model: "gpt-4o-mini".into(),
+            openai_model: "gpt-6-luna".into(),
+            openai_asr_model: default_openai_asr_model(),
+            openai_tts_model: default_openai_tts_model(),
             openai_tts_voice: "alloy".into(),
             groq_api_key: String::new(),
             groq_model: "llama-3.3-70b-versatile".into(),
@@ -188,6 +194,14 @@ pub struct MeetingReviewReport {
 /// `params` (which may themselves be encoded messages). The UI decodes it with `tEngine`.
 pub fn i18n_msg(template: &str, params: &[String]) -> String {
     format!("i18n:{}", serde_json::json!({ "k": template, "p": params }))
+}
+
+fn default_openai_asr_model() -> String {
+    "gpt-transcribe".into()
+}
+
+fn default_openai_tts_model() -> String {
+    "gpt-4o-mini-tts".into()
 }
 
 fn default_review_mode() -> String {

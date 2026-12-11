@@ -20,6 +20,8 @@ export interface EngineConfig {
   openai_api_key: string;
   openai_base_url: string;
   openai_model: string;
+  openai_asr_model: string;
+  openai_tts_model: string;
   openai_tts_voice: string;
 
   groq_api_key: string;
@@ -148,7 +150,9 @@ export const DEFAULT_CONFIG: EngineConfig = {
   assemblyai_api_key: '',
   openai_api_key: '',
   openai_base_url: 'https://api.openai.com/v1',
-  openai_model: 'gpt-4o-mini',
+  openai_model: 'gpt-6-luna',
+  openai_asr_model: 'gpt-transcribe',
+  openai_tts_model: 'gpt-4o-mini-tts',
   openai_tts_voice: 'alloy',
   groq_api_key: '',
   groq_model: 'llama-3.3-70b-versatile',

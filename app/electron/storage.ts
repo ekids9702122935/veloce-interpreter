@@ -527,10 +527,10 @@ async function computeEmbedding(
 ): Promise<number[] | null> {
   if (cfg.geminiApiKey?.trim()) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${cfg.geminiApiKey.trim()}`;
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent';
       const resp = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.geminiApiKey.trim() },
         body: JSON.stringify({
           content: { parts: [{ text }] },
         }),

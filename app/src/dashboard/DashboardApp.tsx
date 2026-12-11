@@ -41,7 +41,7 @@ const TestResult: React.FC<{ status?: { ok: boolean; message: string; pending?: 
 }) =>
   status ? (
     <div
-      className={`text-xs ${
+      className={`whitespace-pre-line text-xs ${
         status.pending ? 'text-slate-400' : status.ok ? 'text-emerald-300' : 'text-rose-300'
       }`}
     >
@@ -652,12 +652,18 @@ export const DashboardApp: React.FC = () => {
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">Model</label>
                   <input
+                    list="openai-chat-models"
                     value={config.openai_model}
                     onChange={(e) =>
                       void handleSavePatch({ openai_model: e.target.value })
                     }
                     className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                   />
+                  <datalist id="openai-chat-models">
+                    <option value="gpt-6-luna" />
+                    <option value="gpt-6.1-terra" />
+                    <option value="gpt-6.2-sol" />
+                  </datalist>
                 </div>
                 <button
                   onClick={() => testProvider('openai')}
@@ -665,6 +671,44 @@ export const DashboardApp: React.FC = () => {
                 >
                   {tr('測試 OpenAI')}
                 </button>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('OpenAI 語音辨識模型')}</label>
+                  <input
+                    list="openai-asr-models"
+                    value={config.openai_asr_model}
+                    onChange={(e) => void handleSavePatch({ openai_asr_model: e.target.value })}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                  <datalist id="openai-asr-models">
+                    <option value="gpt-transcribe" />
+                  </datalist>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('OpenAI 語音合成模型')}</label>
+                  <input
+                    value={config.openai_tts_model}
+                    onChange={(e) => void handleSavePatch({ openai_tts_model: e.target.value })}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('OpenAI 語音合成聲音')}</label>
+                  <input
+                    value={config.openai_tts_voice}
+                    onChange={(e) => void handleSavePatch({ openai_tts_voice: e.target.value })}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('OpenAI Base URL（相容服務可改）')}</label>
+                  <input
+                    value={config.openai_base_url}
+                    onChange={(e) => void handleSavePatch({ openai_base_url: e.target.value })}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
               </div>
               <TestResult status={providerTests.openai} />
 
