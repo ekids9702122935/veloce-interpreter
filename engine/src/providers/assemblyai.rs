@@ -59,10 +59,11 @@ fn keyterms(glossary: &str) -> Vec<String> {
 }
 
 const FORCE_ENDPOINT_AFTER_MS: u64 = 5000;
-const FORCE_STABLE_MS: u64 = 700;
+const FORCE_STABLE_MS: u64 = 500;
+/// Longest a turn may stay open when it already ends on a sentence, even if no clean silence was found.
+const FORCE_ANYWAY_AFTER_MS: u64 = 12_000;
 /// The audio must have been quiet for this long before a turn is cut, so no word spoken right after the cut is lost.
-const FORCE_QUIET_MS: u64 = 350;
-const QUIET_RMS: f32 = 350.0;
+const FORCE_QUIET_MS: u64 = 250;
 
 fn chunk_rms(bytes: &[u8]) -> f32 {
     let n = bytes.len() / 2;
@@ -270,6 +271,7 @@ pub async fn spawn_assemblyai_stream(
         // The partial must stay unchanged for a moment before we cut the turn (a sentence that is still being
         // spoken, like "...idea notes." that later becomes "...idea capture.", must not be cut early).
         let mut last_loud_at = tokio::time::Instant::now();
+        let mut noise_floor: f32 = 2000.0;
         let mut last_partial_text = String::new();
         let mut last_partial_changed = tokio::time::Instant::now();
         // Normalized text of the last committed turn, to drop partials/finals that only repeat its tail.
@@ -281,7 +283,15 @@ pub async fn spawn_assemblyai_stream(
                 maybe_pcm = pcm_rx.recv() => {
                     match maybe_pcm {
                         Some(bytes) => {
-                            if chunk_rms(&bytes) > QUIET_RMS {
+                            // Quiet is judged against the stream's own noise floor, so background music or hiss
+                            // does not make every moment look like speech.
+                            let rms = chunk_rms(&bytes);
+                            if rms < noise_floor {
+                                noise_floor = rms;
+                            } else {
+                                noise_floor += (rms - noise_floor) * 0.003;
+                            }
+                            if rms > noise_floor * 2.2 + 80.0 {
                                 last_loud_at = tokio::time::Instant::now();
                             }
                             pending.extend_from_slice(&bytes);
@@ -305,7 +315,8 @@ pub async fn spawn_assemblyai_stream(
                             && t0.elapsed() >= std::time::Duration::from_millis(FORCE_ENDPOINT_AFTER_MS)
                             && last_force.elapsed() >= std::time::Duration::from_millis(1500)
                             && last_partial_changed.elapsed() >= std::time::Duration::from_millis(FORCE_STABLE_MS)
-                            && last_loud_at.elapsed() >= std::time::Duration::from_millis(FORCE_QUIET_MS)
+                            && (last_loud_at.elapsed() >= std::time::Duration::from_millis(FORCE_QUIET_MS)
+                                || t0.elapsed() >= std::time::Duration::from_millis(FORCE_ANYWAY_AFTER_MS))
                         {
                             last_force = tokio::time::Instant::now();
                             tracing::info!("AssemblyAI: ForceEndpoint sent");
@@ -344,6 +355,7 @@ pub async fn spawn_assemblyai_stream(
                                 }
                                 if ev.is_final {
                                     tracing::info!("AssemblyAI final: {}", ev.text.chars().take(80).collect::<String>());
+                                    tracing::debug!("AssemblyAI final (full): {}", ev.text);
                                     turn_started = None;
                                     last_partial_complete = false;
                                     last_final_norm = norm;
