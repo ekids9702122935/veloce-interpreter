@@ -1,0 +1,468 @@
+mod audio;
+mod pipeline;
+mod protocol;
+mod providers;
+
+use anyhow::Result;
+use futures_util::{SinkExt, StreamExt};
+use std::{
+    collections::VecDeque,
+    io::Write,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+use tokio::{
+    net::TcpListener,
+    sync::{broadcast, mpsc, Mutex, RwLock},
+};
+use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+use crate::audio::{
+    devices::enumerate_devices,
+    output_mixer::{HeadphonePlayer, VirtualMicMixer},
+};
+use crate::pipeline::session::{start_session, LiveContextState, SessionHandle};
+use crate::protocol::{ClientCommand, EngineConfig, EngineEvent, TranscriptEntry};
+use crate::providers::{
+    generate_meeting_review, run_copilot_stream, synthesize_tts, test_provider,
+};
+use chrono::Utc;
+
+struct AppState {
+    config: Arc<RwLock<EngineConfig>>,
+    ptt_active: Arc<AtomicBool>,
+    history: Arc<RwLock<VecDeque<TranscriptEntry>>>,
+    live_context: Arc<RwLock<LiveContextState>>,
+    session: Mutex<Option<SessionHandle>>,
+    http: reqwest::Client,
+    events_tx: broadcast::Sender<EngineEvent>,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "engine=info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+
+    let requested_port = parse_port_arg().unwrap_or(0);
+    let listener = TcpListener::bind(("127.0.0.1", requested_port)).await?;
+    let actual_port = listener.local_addr()?.port();
+
+    // Signal Electron sidecar manager immediately
+    println!("ENGINE_READY port={actual_port}");
+    std::io::stdout().flush()?;
+
+    let (events_tx, _) = broadcast::channel::<EngineEvent>(256);
+    let http = reqwest::Client::builder()
+        .tcp_nodelay(true)
+        .pool_idle_timeout(std::time::Duration::from_secs(90))
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+
+    let state = Arc::new(AppState {
+        config: Arc::new(RwLock::new(EngineConfig::with_defaults())),
+        ptt_active: Arc::new(AtomicBool::new(false)),
+        history: Arc::new(RwLock::new(VecDeque::with_capacity(48))),
+        live_context: Arc::new(RwLock::new(LiveContextState::default())),
+        session: Mutex::new(None),
+        http,
+        events_tx,
+    });
+
+    while let Ok((stream, _addr)) = listener.accept().await {
+        let st = state.clone();
+        tokio::spawn(async move {
+            if let Err(e) = handle_ws_client(stream, st).await {
+                tracing::debug!("WS client closed: {e}");
+            }
+        });
+    }
+
+    Ok(())
+}
+
+fn parse_port_arg() -> Option<u16> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--port" {
+            if let Some(val) = args.next() {
+                return val.parse::<u16>().ok();
+            }
+        }
+    }
+    None
+}
+
+async fn handle_ws_client(stream: tokio::net::TcpStream, state: Arc<AppState>) -> Result<()> {
+    let ws = accept_async(stream).await?;
+    let (mut write, mut read) = ws.split();
+    let mut rx = state.events_tx.subscribe();
+
+    // Send initial status & devices snapshot on connect
+    let _ = state.events_tx.send(EngineEvent::EngineStatus {
+        state: if state.session.lock().await.is_some() {
+            "running".into()
+        } else {
+            "idle".into()
+        },
+        loopback_mode: "ready".into(),
+        message: None,
+    });
+    if let Ok((inputs, outputs, vb)) = enumerate_devices() {
+        let _ = state.events_tx.send(EngineEvent::DevicesList {
+            inputs,
+            outputs,
+            vb_cable_detected: vb.is_some(),
+            vb_cable_name: vb,
+        });
+    }
+
+    let writer = tokio::spawn(async move {
+        while let Ok(evt) = rx.recv().await {
+            if let Ok(json) = serde_json::to_string(&evt) {
+                if write.send(Message::Text(json.into())).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    while let Some(msg) = read.next().await {
+        match msg {
+            Ok(Message::Text(txt)) => {
+                match serde_json::from_str::<ClientCommand>(&txt) {
+                    Ok(cmd) => handle_command(cmd, state.clone()).await,
+                    Err(e) => {
+                        tracing::warn!("Invalid command JSON: {e}");
+                    }
+                }
+            }
+            Ok(Message::Close(_)) | Err(_) => break,
+            _ => {}
+        }
+    }
+
+    writer.abort();
+    Ok(())
+}
+
+async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
+    match cmd {
+        ClientCommand::GetDevices => match enumerate_devices() {
+            Ok((inputs, outputs, vb)) => {
+                let _ = state.events_tx.send(EngineEvent::DevicesList {
+                    inputs,
+                    outputs,
+                    vb_cable_detected: vb.is_some(),
+                    vb_cable_name: vb,
+                });
+            }
+            Err(e) => {
+                let _ = state.events_tx.send(EngineEvent::EngineStatus {
+                    state: "error".into(),
+                    loopback_mode: "unknown".into(),
+                    message: Some(format!("Failed to list audio devices: {e}")),
+                });
+            }
+        },
+        ClientCommand::UpdateConfig { config } => {
+            *state.config.write().await = config.clone();
+            if let Some(sess) = state.session.lock().await.as_ref() {
+                sess.update_runtime_config(&config, state.ptt_active.load(Ordering::Relaxed));
+            }
+        }
+        ClientCommand::SetPtt { active } => {
+            state.ptt_active.store(active, Ordering::Relaxed);
+            let cfg = state.config.read().await.clone();
+            if let Some(sess) = state.session.lock().await.as_ref() {
+                sess.update_runtime_config(&cfg, active);
+            }
+        }
+        ClientCommand::StartSession => {
+            let mut guard = state.session.lock().await;
+            if guard.is_some() {
+                return;
+            }
+            state.history.write().await.clear();
+            state.live_context.write().await.clear();
+            let cfg_lock = state.config.clone();
+            let ptt = state.ptt_active.clone();
+            let hist = state.history.clone();
+            let lctx = state.live_context.clone();
+            let http = state.http.clone();
+            let tx = state.events_tx.clone();
+
+            let res = tokio::task::spawn_blocking(move || {
+                start_session(cfg_lock, ptt, hist, lctx, http, tx)
+            })
+            .await;
+
+            match res {
+                Ok(Ok(handle)) => {
+                    *guard = Some(handle);
+                }
+                Ok(Err(e)) => {
+                    let _ = state.events_tx.send(EngineEvent::EngineStatus {
+                        state: "error".into(),
+                        loopback_mode: "failed".into(),
+                        message: Some(format!("無法啟動音訊引擎: {e}")),
+                    });
+                }
+                Err(e) => {
+                    let _ = state.events_tx.send(EngineEvent::EngineStatus {
+                        state: "error".into(),
+                        loopback_mode: "failed".into(),
+                        message: Some(format!("Session task panic: {e}")),
+                    });
+                }
+            }
+        }
+        ClientCommand::StopSession => {
+            if let Some(handle) = state.session.lock().await.take() {
+                handle.stop();
+                drop(handle);
+            }
+            let _ = state.events_tx.send(EngineEvent::EngineStatus {
+                state: "idle".into(),
+                loopback_mode: "ready".into(),
+                message: Some("Session stopped".into()),
+            });
+        }
+        ClientCommand::TestProvider { provider } => {
+            let cfg = state.config.read().await.clone();
+            let http = state.http.clone();
+            let tx = state.events_tx.clone();
+            tokio::spawn(async move {
+                let (ok, message) = test_provider(&http, &cfg, &provider).await;
+                let _ = tx.send(EngineEvent::ProviderTestResult {
+                    provider,
+                    ok,
+                    message,
+                });
+            });
+        }
+        ClientCommand::TriggerCopilot {
+            request_id,
+            mode,
+            rag_context,
+            custom_question,
+            action,
+            stance,
+            target_utterance,
+        } => {
+            let cfg = state.config.read().await.clone();
+            let history: Vec<TranscriptEntry> =
+                state.history.read().await.iter().cloned().collect();
+            let rolling_summary = {
+                let s = state.live_context.read().await.rolling_summary.clone();
+                if s.trim().is_empty() {
+                    None
+                } else {
+                    Some(s)
+                }
+            };
+            let live_ctx_c = state.live_context.clone();
+            let http = state.http.clone();
+            let events = state.events_tx.clone();
+
+            tokio::spawn(async move {
+                let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<String>();
+                let rid_stream = request_id.clone();
+                let events_stream = events.clone();
+                let is_summary_action = action == "summary";
+                let acc_summary = Arc::new(Mutex::new(String::new()));
+                let acc_summary_c = acc_summary.clone();
+
+                let forwarder = tokio::spawn(async move {
+                    while let Some(delta) = delta_rx.recv().await {
+                        if is_summary_action {
+                            acc_summary_c.lock().await.push_str(&delta);
+                        }
+                        let _ = events_stream.send(EngineEvent::CopilotChunk {
+                            request_id: rid_stream.clone(),
+                            delta,
+                            done: false,
+                            error: None,
+                        });
+                    }
+                });
+
+                let res = run_copilot_stream(
+                    &http,
+                    &cfg,
+                    &mode,
+                    &action,
+                    stance.as_deref(),
+                    target_utterance.as_deref(),
+                    &history,
+                    &rag_context,
+                    custom_question.as_deref(),
+                    rolling_summary.as_deref(),
+                    delta_tx,
+                )
+                .await;
+
+                let _ = forwarder.await;
+                match res {
+                    Ok(()) => {
+                        if is_summary_action {
+                            let full_md = acc_summary.lock().await.trim().to_string();
+                            if !full_md.is_empty() {
+                                let mut guard = live_ctx_c.write().await;
+                                guard.rolling_summary = full_md.clone();
+                                let _ = events.send(EngineEvent::LiveSummary {
+                                    summary_markdown: full_md,
+                                    glossary: guard.glossary.clone(),
+                                    updated_at_ms: Utc::now().timestamp_millis(),
+                                });
+                            }
+                        }
+                        let _ = events.send(EngineEvent::CopilotChunk {
+                            request_id,
+                            delta: String::new(),
+                            done: true,
+                            error: None,
+                        });
+                    }
+                    Err(e) => {
+                        let _ = events.send(EngineEvent::CopilotChunk {
+                            request_id,
+                            delta: String::new(),
+                            done: true,
+                            error: Some(e.to_string()),
+                        });
+                    }
+                }
+            });
+        }
+        ClientCommand::GenerateReview {
+            request_id,
+            utterances,
+        } => {
+            let cfg = state.config.read().await.clone();
+            let http = state.http.clone();
+            let events = state.events_tx.clone();
+            tokio::spawn(async move {
+                match generate_meeting_review(&http, &cfg, &utterances).await {
+                    Ok(report) => {
+                        let _ = events.send(EngineEvent::ReviewResult {
+                            request_id,
+                            report: Some(report),
+                            error: None,
+                        });
+                    }
+                    Err(e) => {
+                        let _ = events.send(EngineEvent::ReviewResult {
+                            request_id,
+                            report: None,
+                            error: Some(e.to_string()),
+                        });
+                    }
+                }
+            });
+        }
+        ClientCommand::SpeakTest { direction, text } => {
+            let cfg = state.config.read().await.clone();
+            let http = state.http.clone();
+            let events = state.events_tx.clone();
+            let state_clone = state.clone();
+
+            tokio::spawn(async move {
+                let target_lang = if direction == "outgoing" {
+                    cfg.outgoing_target_lang.clone()
+                } else {
+                    cfg.target_lang.clone()
+                };
+                let _ = events.send(EngineEvent::DubbingStatus {
+                    direction: direction.clone(),
+                    state: "synthesizing".into(),
+                    text: Some(text.clone()),
+                });
+                match synthesize_tts(&http, &cfg, &text, &target_lang).await {
+                    Ok(audio) => {
+                        let guard = state_clone.session.lock().await;
+                        if direction == "outgoing" {
+                            if let Some(sess) = guard.as_ref() {
+                                if let Some(vm) = &sess.virtual_mic {
+                                    vm.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
+                                    let _ = events.send(EngineEvent::DubbingStatus {
+                                        direction,
+                                        state: "playing".into(),
+                                        text: Some(text),
+                                    });
+                                    return;
+                                }
+                            }
+                            drop(guard);
+                            // Create temporary virtual mic stream for test
+                            let (_pt_p, pt_c) = rtrb::RingBuffer::<f32>::new(4096);
+                            match VirtualMicMixer::start(cfg.virtual_mic_device.clone(), pt_c) {
+                                Ok(vm) => {
+                                    vm.set_dubbing_active(true);
+                                    vm.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
+                                    let _ = events.send(EngineEvent::DubbingStatus {
+                                        direction,
+                                        state: "playing".into(),
+                                        text: Some(text),
+                                    });
+                                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                                }
+                                Err(e) => {
+                                    let _ = events.send(EngineEvent::DubbingStatus {
+                                        direction,
+                                        state: "error".into(),
+                                        text: Some(format!("找不到 VB-CABLE 裝置: {e}")),
+                                    });
+                                }
+                            }
+                        } else {
+                            if let Some(sess) = guard.as_ref() {
+                                if let Some(hp) = &sess.headphone_player {
+                                    hp.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
+                                    let _ = events.send(EngineEvent::DubbingStatus {
+                                        direction,
+                                        state: "playing".into(),
+                                        text: Some(text),
+                                    });
+                                    return;
+                                }
+                            }
+                            drop(guard);
+                            match HeadphonePlayer::start(cfg.headphone_device.clone()) {
+                                Ok(hp) => {
+                                    hp.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
+                                    let _ = events.send(EngineEvent::DubbingStatus {
+                                        direction,
+                                        state: "playing".into(),
+                                        text: Some(text),
+                                    });
+                                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                                }
+                                Err(e) => {
+                                    let _ = events.send(EngineEvent::DubbingStatus {
+                                        direction,
+                                        state: "error".into(),
+                                        text: Some(format!("耳機播音失敗: {e}")),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let _ = events.send(EngineEvent::DubbingStatus {
+                            direction,
+                            state: "error".into(),
+                            text: Some(e.to_string()),
+                        });
+                    }
+                }
+            });
+        }
+    }
+}

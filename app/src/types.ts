@@ -1,0 +1,219 @@
+export interface EngineConfig {
+  source_lang: string;
+  target_lang: string;
+  user_lang: string;
+  outgoing_target_lang: string;
+
+  asr_provider: 'gemini_live' | 'gemini' | 'deepgram' | 'openai';
+  llm_provider: 'gemini' | 'openai' | 'groq' | 'ollama';
+  tts_provider: 'gemini' | 'cartesia' | 'openai';
+
+  gemini_api_key: string;
+  gemini_model: string;
+  gemini_live_model: string;
+  gemini_tts_model: string;
+  gemini_voice: string;
+
+  deepgram_api_key: string;
+
+  openai_api_key: string;
+  openai_base_url: string;
+  openai_model: string;
+  openai_tts_voice: string;
+
+  groq_api_key: string;
+  groq_model: string;
+
+  ollama_base_url: string;
+  ollama_model: string;
+
+  cartesia_api_key: string;
+  cartesia_voice_id: string;
+
+  mic_device: string | null;
+  headphone_device: string | null;
+  virtual_mic_device: string | null;
+  system_audio_source: string | null;
+
+  capture_mic_enabled: boolean;
+  capture_system_enabled: boolean;
+  vad_silence_ms: number;
+  smart_sentence_merge: boolean;
+  multi_speaker_enabled: boolean;
+
+  outgoing_dubbing_enabled: boolean;
+  incoming_dubbing_enabled: boolean;
+  ptt_mode: boolean;
+  auto_copilot_on_question: boolean;
+  copilot_mode: 'interview' | 'meeting';
+}
+
+export interface AudioDeviceInfo {
+  name: string;
+  is_default: boolean;
+  is_virtual_cable: boolean;
+}
+
+export interface RagSnippet {
+  document_name: string;
+  content: string;
+  score: number;
+}
+
+export interface RagDocumentInfo {
+  id: string;
+  name: string;
+  chunk_count: number;
+  created_at: number;
+  embedding_mode: string;
+}
+
+export interface TranscriptEntry {
+  id: string;
+  speaker: 'remote' | 'user';
+  speaker_label?: string | null;
+  pitch_hz?: number | null;
+  intent?: 'question' | 'objection' | 'action' | null;
+  original: string;
+  translated: string;
+  timestamp_ms: number;
+  is_final?: boolean;
+  latency_ms?: number;
+}
+
+export interface SpeakingReviewItem {
+  original: string;
+  corrected: string;
+  natural_business: string;
+  explanation: string;
+}
+
+export interface MeetingReviewReport {
+  summary_zh: string;
+  summary_en: string;
+  action_items: string[];
+  speaking_review: SpeakingReviewItem[];
+}
+
+export interface MeetingRecord {
+  id: string;
+  title: string;
+  started_at: number;
+  ended_at: number | null;
+  utterance_count: number;
+  has_review: boolean;
+}
+
+export interface MeetingDetails {
+  meeting: MeetingRecord;
+  utterances: TranscriptEntry[];
+  review: MeetingReviewReport | null;
+}
+
+export interface ElectronApiBridge {
+  getEngineWsUrl: () => Promise<string>;
+  loadConfig: () => Promise<EngineConfig>;
+  saveConfig: (config: EngineConfig) => Promise<EngineConfig>;
+  setOverlayClickThrough: (enabled: boolean) => Promise<void>;
+  setOverlayOpacity: (opacity: number) => Promise<void>;
+  setOverlayContentProtection: (enabled: boolean) => Promise<void>;
+  setOverlayMode: (mode: 'panel' | 'subtitle') => Promise<'panel' | 'subtitle'>;
+  toggleOverlay: () => Promise<void>;
+  openDashboard: () => Promise<void>;
+  openExternalUrl: (url: string) => Promise<void>;
+
+  pickAndIngestRagFiles: () => Promise<RagDocumentInfo[]>;
+  ingestRagText: (name: string, text: string) => Promise<RagDocumentInfo>;
+  listRagDocuments: () => Promise<RagDocumentInfo[]>;
+  deleteRagDocument: (docId: string) => Promise<void>;
+  searchRag: (query: string, topK?: number) => Promise<RagSnippet[]>;
+
+  createMeeting: (title?: string) => Promise<MeetingRecord>;
+  endMeeting: (meetingId: string) => Promise<void>;
+  appendUtterance: (meetingId: string, entry: TranscriptEntry) => Promise<void>;
+  deleteUtterance: (utteranceId: string) => Promise<void>;
+  saveMeetingReview: (meetingId: string, report: MeetingReviewReport) => Promise<void>;
+  listMeetings: () => Promise<MeetingRecord[]>;
+  getMeetingDetails: (meetingId: string) => Promise<MeetingDetails | null>;
+  deleteMeeting: (meetingId: string) => Promise<void>;
+  exportMeetingMarkdown: (meetingId: string) => Promise<string | null>;
+
+  onShortcutAction: (cb: (action: string) => void) => () => void;
+  onConfigUpdated: (cb: (config: EngineConfig) => void) => () => void;
+  onOverlayModeChanged: (cb: (mode: 'panel' | 'subtitle') => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    api: ElectronApiBridge;
+  }
+}
+
+export interface LanguageOption {
+  code: string;
+  label: string;
+}
+
+export const INPUT_LANGUAGE_OPTIONS: LanguageOption[] = [
+  { code: 'auto', label: '自動偵測 (Auto)' },
+  { code: 'en', label: '英文 (English)' },
+  { code: 'zh-TW', label: '繁體中文 (zh-TW)' },
+  { code: 'zh-CN', label: '簡體中文 (zh-CN)' },
+  { code: 'ja', label: '日文 (日本語)' },
+  { code: 'ko', label: '韓文 (한국어)' },
+  { code: 'es', label: '西班牙文 (Español)' },
+  { code: 'fr', label: '法文 (Français)' },
+  { code: 'de', label: '德文 (Deutsch)' },
+  { code: 'vi', label: '越南文 (Tiếng Việt)' },
+  { code: 'th', label: '泰文 (ไทย)' },
+];
+
+export const TARGET_LANGUAGE_OPTIONS: LanguageOption[] = INPUT_LANGUAGE_OPTIONS.filter(
+  (l) => l.code !== 'auto',
+);
+
+export interface SpeakerStyle {
+  label: string;
+  boxClass: string;
+  badgeClass: string;
+}
+
+export function getSpeakerStyle(
+  speaker: 'remote' | 'user',
+  speakerLabel?: string | null,
+): SpeakerStyle {
+  if (speaker === 'user') {
+    return {
+      label: '我方 Me',
+      boxClass: 'border-cyan-500/25 bg-cyan-950/25',
+      badgeClass: 'text-cyan-300',
+    };
+  }
+  const tag = (speakerLabel || 'A').toUpperCase();
+  switch (tag) {
+    case 'B':
+      return {
+        label: '講者 B',
+        boxClass: 'border-amber-500/25 bg-amber-950/25',
+        badgeClass: 'text-amber-300',
+      };
+    case 'C':
+      return {
+        label: '講者 C',
+        boxClass: 'border-violet-500/25 bg-violet-950/25',
+        badgeClass: 'text-violet-300',
+      };
+    case 'D':
+      return {
+        label: '講者 D',
+        boxClass: 'border-rose-500/25 bg-rose-950/25',
+        badgeClass: 'text-rose-300',
+      };
+    default:
+      return {
+        label: tag === 'A' ? '講者 A' : `講者 ${tag}`,
+        boxClass: 'border-emerald-500/25 bg-emerald-950/25',
+        badgeClass: 'text-emerald-300',
+      };
+  }
+}

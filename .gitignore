@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Rust build output
+engine/target/
+
+# App build output
+app/dist/
+app/dist-electron/
+app/release/
+out/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.json
+config.json
+
+# Local data (meeting records, RAG db)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+recordings/
+*.wav
+*.mp3
+
+# Logs and OS/editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

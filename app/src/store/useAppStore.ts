@@ -1,0 +1,708 @@
+import { create } from 'zustand';
+import type {
+  AudioDeviceInfo,
+  EngineConfig,
+  MeetingReviewReport,
+  RagSnippet,
+  TranscriptEntry,
+} from '../types';
+
+interface ProviderTestStatus {
+  ok: boolean;
+  message: string;
+}
+
+export type OverlayTab = 'live' | 'summary' | 'ask';
+export type ReplyStance =
+  | 'agree'
+  | 'disagree'
+  | 'clarify'
+  | 'followup'
+  | 'buy_time'
+  | 'example';
+
+export interface QaItem {
+  id: string;
+  question: string;
+  answer: string;
+  streaming: boolean;
+  error: string | null;
+  ragSnippets: RagSnippet[];
+  createdAt: number;
+}
+
+interface AppState {
+  wsConnected: boolean;
+  engineState: 'idle' | 'running' | 'error';
+  loopbackMode: string;
+  statusMessage: string | null;
+
+  config: EngineConfig | null;
+  inputs: AudioDeviceInfo[];
+  outputs: AudioDeviceInfo[];
+  vbCableDetected: boolean;
+  vbCableName: string | null;
+
+  remoteRms: number;
+  userRms: number;
+  remoteVad: boolean;
+  userVad: boolean;
+
+  currentMeetingId: string | null;
+  transcripts: TranscriptEntry[];
+
+  copilotStreaming: boolean;
+  copilotText: string;
+  copilotError: string | null;
+  copilotRagSnippets: RagSnippet[];
+
+  activeOverlayTab: OverlayTab;
+  showReplyCard: boolean;
+  selectedStance: ReplyStance | null;
+  replyAction: 'reply' | 'translate';
+  replyStreaming: boolean;
+  replyText: string;
+  replyError: string | null;
+  replyRagSnippets: RagSnippet[];
+  lastReplyParams: {
+    stance?: ReplyStance | null;
+    customQuestion?: string;
+    targetUtterance?: string;
+    action?: 'reply' | 'translate';
+  } | null;
+
+  summaryStreaming: boolean;
+  summaryText: string;
+  summaryError: string | null;
+  liveSummaryUpdatedAt: number | null;
+  liveGlossary: string[];
+  detectedPromptEntry: TranscriptEntry | null;
+  qaItems: QaItem[];
+
+  dubbingStatus: { direction: string; state: string; text?: string } | null;
+  providerTests: Record<string, ProviderTestStatus>;
+  pendingReviews: Record<string, (res: { report?: MeetingReviewReport; error?: string }) => void>;
+
+  pttActive: boolean;
+  clickThrough: boolean;
+  stealthEnabled: boolean;
+  overlayOpacity: number;
+  overlayMode: 'panel' | 'subtitle';
+  subtitleFontSize: 'normal' | 'large';
+  subtitleShowOriginal: boolean;
+
+  init: () => Promise<void>;
+  updateConfig: (patch: Partial<EngineConfig>) => Promise<void>;
+  refreshDevices: () => void;
+  startSession: () => Promise<void>;
+  stopSession: () => Promise<void>;
+  setPtt: (active: boolean) => void;
+  setActiveOverlayTab: (tab: OverlayTab) => void;
+  setShowReplyCard: (show: boolean) => void;
+  dismissDetectedPrompt: () => void;
+  triggerReply: (opts?: {
+    stance?: ReplyStance | null;
+    customQuestion?: string;
+    targetUtterance?: string;
+    action?: 'reply' | 'translate';
+  }) => Promise<void>;
+  triggerSummary: () => Promise<void>;
+  triggerAsk: (question: string) => Promise<void>;
+  triggerCopilot: (customQuestion?: string) => Promise<void>;
+  testProvider: (provider: string) => void;
+  speakTest: (direction: 'incoming' | 'outgoing', text: string) => void;
+  requestReview: (
+    meetingId: string,
+    utterances: TranscriptEntry[],
+  ) => Promise<MeetingReviewReport>;
+  toggleClickThrough: () => Promise<void>;
+  toggleStealth: () => Promise<void>;
+  setOverlayOpacity: (opacity: number) => Promise<void>;
+  setOverlayMode: (mode: 'panel' | 'subtitle') => Promise<void>;
+  toggleOverlayMode: () => Promise<void>;
+  toggleSubtitleFontSize: () => void;
+  toggleSubtitleShowOriginal: () => void;
+}
+
+let wsInstance: WebSocket | null = null;
+let initialized = false;
+let activeReplyRequestId: string | null = null;
+let activeSummaryRequestId: string | null = null;
+let lastReplyTriggeredAt = 0;
+
+function sendWs(payload: Record<string, unknown>): void {
+  if (wsInstance && wsInstance.readyState === WebSocket.OPEN) {
+    wsInstance.send(JSON.stringify(payload));
+  }
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  wsConnected: false,
+  engineState: 'idle',
+  loopbackMode: 'ready',
+  statusMessage: null,
+
+  config: null,
+  inputs: [],
+  outputs: [],
+  vbCableDetected: false,
+  vbCableName: null,
+
+  remoteRms: 0,
+  userRms: 0,
+  remoteVad: false,
+  userVad: false,
+
+  currentMeetingId: null,
+  transcripts: [],
+
+  copilotStreaming: false,
+  copilotText: '',
+  copilotError: null,
+  copilotRagSnippets: [],
+
+  activeOverlayTab: 'live',
+  showReplyCard: true,
+  selectedStance: null,
+  replyAction: 'reply',
+  replyStreaming: false,
+  replyText: '',
+  replyError: null,
+  replyRagSnippets: [],
+  lastReplyParams: null,
+
+  summaryStreaming: false,
+  summaryText: '',
+  summaryError: null,
+  liveSummaryUpdatedAt: null,
+  liveGlossary: [],
+  detectedPromptEntry: null,
+  qaItems: [],
+
+  dubbingStatus: null,
+  providerTests: {},
+  pendingReviews: {},
+
+  pttActive: false,
+  clickThrough: false,
+  stealthEnabled: false,
+  overlayOpacity: 0.94,
+  overlayMode: 'panel',
+  subtitleFontSize: 'normal',
+  subtitleShowOriginal: true,
+
+  init: async () => {
+    if (initialized) return;
+    initialized = true;
+
+    const cfg = await window.api.loadConfig();
+    set({ config: cfg });
+
+    window.api.onConfigUpdated((updatedCfg) => {
+      set({ config: updatedCfg });
+      sendWs({ type: 'update_config', config: updatedCfg });
+    });
+
+    window.api.onOverlayModeChanged((mode) => {
+      set({ overlayMode: mode });
+    });
+
+    window.api.onShortcutAction((action) => {
+      const state = get();
+      if (action === 'trigger_copilot') {
+        void state.triggerCopilot();
+      } else if (action === 'toggle_outgoing_dubbing' && state.config) {
+        void state.updateConfig({
+          outgoing_dubbing_enabled: !state.config.outgoing_dubbing_enabled,
+        });
+      } else if (action === 'toggle_incoming_dubbing' && state.config) {
+        void state.updateConfig({
+          incoming_dubbing_enabled: !state.config.incoming_dubbing_enabled,
+        });
+      } else if (action === 'toggle_click_through') {
+        void state.toggleClickThrough();
+      } else if (action === 'toggle_subtitle_mode') {
+        void state.toggleOverlayMode();
+      }
+    });
+
+    const connectLoop = async () => {
+      try {
+        const wsUrl = await window.api.getEngineWsUrl();
+        const ws = new WebSocket(wsUrl);
+        wsInstance = ws;
+
+        ws.onopen = () => {
+          set({ wsConnected: true });
+          const latest = get().config;
+          if (latest) {
+            sendWs({ type: 'update_config', config: latest });
+          }
+          sendWs({ type: 'get_devices' });
+        };
+
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+            const kind = String(msg.type);
+
+            if (kind === 'engine_status') {
+              set({
+                engineState: msg.state as 'idle' | 'running' | 'error',
+                loopbackMode: String(msg.loopback_mode ?? 'ready'),
+                statusMessage: (msg.message as string | null) ?? null,
+              });
+            } else if (kind === 'devices_list') {
+              set({
+                inputs: (msg.inputs as AudioDeviceInfo[]) ?? [],
+                outputs: (msg.outputs as AudioDeviceInfo[]) ?? [],
+                vbCableDetected: Boolean(msg.vb_cable_detected),
+                vbCableName: (msg.vb_cable_name as string | null) ?? null,
+              });
+            } else if (kind === 'audio_levels') {
+              set({
+                remoteRms: Number(msg.remote_rms ?? 0),
+                userRms: Number(msg.user_rms ?? 0),
+                remoteVad: Boolean(msg.remote_vad),
+                userVad: Boolean(msg.user_vad),
+              });
+            } else if (kind === 'transcript') {
+              const entry = msg.entry as TranscriptEntry;
+              const isFinal = Boolean(msg.is_final);
+              const latencyMs = Number(msg.latency_ms ?? 0);
+              const fullEntry: TranscriptEntry = {
+                ...entry,
+                is_final: isFinal,
+                latency_ms: latencyMs,
+              };
+
+              set((prev) => {
+                const idx = prev.transcripts.findIndex((t) => t.id === fullEntry.id);
+                let nextList: TranscriptEntry[];
+                if (idx >= 0) {
+                  nextList = [...prev.transcripts];
+                  nextList[idx] = fullEntry;
+                } else {
+                  nextList = [...prev.transcripts.slice(-99), fullEntry];
+                }
+                return { transcripts: nextList };
+              });
+
+              const mid = get().currentMeetingId;
+              if (isFinal && mid) {
+                void window.api.appendUtterance(mid, fullEntry);
+              }
+
+              // Proactive question detection (only auto-fire LLM on genuine >=5-word questions with 10s cooldown so subtitle translation stays blazing fast!)
+              const curCfg = get().config;
+              const wordCount = fullEntry.original.trim().split(/\s+/).length;
+              const isClearQuestion =
+                (fullEntry.intent === 'question' ||
+                  /[?？]$/.test(fullEntry.original.trim()) ||
+                  /[?？]$/.test(fullEntry.translated.trim())) &&
+                (wordCount >= 5 || fullEntry.original.trim().length >= 14);
+
+              if (isFinal && fullEntry.speaker === 'remote' && isClearQuestion) {
+                const stateNow = get();
+                const recentlyGenerated =
+                  Boolean(stateNow.replyText) && Date.now() - lastReplyTriggeredAt < 10_000;
+
+                if (curCfg?.auto_copilot_on_question && !stateNow.replyStreaming && !recentlyGenerated) {
+                  set({ detectedPromptEntry: null });
+                  void stateNow.triggerReply({
+                    targetUtterance: `${fullEntry.original} (${fullEntry.translated})`,
+                    customQuestion: fullEntry.original,
+                    stance: stateNow.selectedStance,
+                    action: 'reply',
+                  });
+                } else {
+                  set({ detectedPromptEntry: fullEntry });
+                }
+              }
+            } else if (kind === 'live_summary') {
+              const md = String(msg.summary_markdown ?? '').trim();
+              const glossary = ((msg.glossary as string[]) ?? []).slice(0, 28);
+              const updatedAt = Number(msg.updated_at_ms ?? Date.now());
+              if (md && !get().summaryStreaming) {
+                set({
+                  summaryText: md,
+                  summaryError: null,
+                  liveGlossary: glossary,
+                  liveSummaryUpdatedAt: updatedAt,
+                });
+              } else if (glossary.length > 0) {
+                set({ liveGlossary: glossary });
+              }
+            } else if (kind === 'transcript_remove') {
+              const removeId = String(msg.id);
+              set((prev) => ({
+                transcripts: prev.transcripts.filter((t) => t.id !== removeId),
+              }));
+              void window.api.deleteUtterance(removeId);
+            } else if (kind === 'copilot_chunk') {
+              const rid = String(msg.request_id);
+              const delta = String(msg.delta ?? '');
+              const done = Boolean(msg.done);
+              const error = (msg.error as string | null) ?? null;
+
+              if (rid.startsWith('sum_')) {
+                if (rid !== activeSummaryRequestId) return;
+                set((prev) => ({
+                  summaryText: prev.summaryText + delta,
+                  summaryStreaming: !done,
+                  summaryError: error,
+                  liveSummaryUpdatedAt: done ? Date.now() : prev.liveSummaryUpdatedAt,
+                }));
+              } else if (rid.startsWith('ask_')) {
+                set((prev) => ({
+                  qaItems: prev.qaItems.map((item) =>
+                    item.id === rid
+                      ? {
+                          ...item,
+                          answer: item.answer + delta,
+                          streaming: !done,
+                          error,
+                        }
+                      : item,
+                  ),
+                }));
+              } else {
+                if (rid !== activeReplyRequestId) return;
+                set((prev) => ({
+                  replyText: prev.replyText + delta,
+                  replyStreaming: !done,
+                  replyError: error,
+                  copilotText: prev.copilotText + delta,
+                  copilotStreaming: !done,
+                  copilotError: error,
+                }));
+              }
+            } else if (kind === 'dubbing_status') {
+              set({
+                dubbingStatus: {
+                  direction: String(msg.direction),
+                  state: String(msg.state),
+                  text: (msg.text as string | undefined) ?? undefined,
+                },
+              });
+            } else if (kind === 'provider_test_result') {
+              const provider = String(msg.provider);
+              set((prev) => ({
+                providerTests: {
+                  ...prev.providerTests,
+                  [provider]: {
+                    ok: Boolean(msg.ok),
+                    message: String(msg.message ?? ''),
+                  },
+                },
+              }));
+            } else if (kind === 'review_result') {
+              const rid = String(msg.request_id);
+              const cb = get().pendingReviews[rid];
+              if (cb) {
+                cb({
+                  report: msg.report as MeetingReviewReport | undefined,
+                  error: (msg.error as string | undefined) ?? undefined,
+                });
+                set((prev) => {
+                  const next = { ...prev.pendingReviews };
+                  delete next[rid];
+                  return { pendingReviews: next };
+                });
+              }
+            }
+          } catch (err) {
+            console.error('WS parse error:', err);
+          }
+        };
+
+        ws.onclose = () => {
+          set({ wsConnected: false });
+          setTimeout(() => void connectLoop(), 2000);
+        };
+      } catch (err) {
+        set({
+          wsConnected: false,
+          statusMessage: err instanceof Error ? err.message : String(err),
+        });
+        setTimeout(() => void connectLoop(), 2500);
+      }
+    };
+
+    void connectLoop();
+  },
+
+  updateConfig: async (patch) => {
+    const cur = get().config;
+    if (!cur) return;
+    const next = { ...cur, ...patch };
+    set({ config: next });
+    await window.api.saveConfig(next);
+    sendWs({ type: 'update_config', config: next });
+  },
+
+  refreshDevices: () => {
+    sendWs({ type: 'get_devices' });
+  },
+
+  startSession: async () => {
+    const cfg = get().config;
+    if (cfg) {
+      sendWs({ type: 'update_config', config: cfg });
+    }
+    const meeting = await window.api.createMeeting();
+    set({
+      currentMeetingId: meeting.id,
+      transcripts: [],
+      statusMessage: null,
+      summaryText: '',
+      summaryError: null,
+      liveSummaryUpdatedAt: null,
+      liveGlossary: [],
+      detectedPromptEntry: null,
+    });
+    sendWs({ type: 'start_session' });
+  },
+
+  stopSession: async () => {
+    sendWs({ type: 'stop_session' });
+    const mid = get().currentMeetingId;
+    if (mid) {
+      await window.api.endMeeting(mid);
+    }
+  },
+
+  setPtt: (active) => {
+    set({ pttActive: active });
+    sendWs({ type: 'set_ptt', active });
+  },
+
+  setActiveOverlayTab: (tab) => {
+    set({ activeOverlayTab: tab });
+    if (
+      tab === 'summary' &&
+      !get().summaryText &&
+      !get().summaryStreaming &&
+      get().transcripts.length > 0
+    ) {
+      void get().triggerSummary();
+    }
+  },
+
+  setShowReplyCard: (show) => {
+    set({ showReplyCard: show });
+  },
+
+  dismissDetectedPrompt: () => {
+    set({ detectedPromptEntry: null });
+  },
+
+  triggerReply: async (opts = {}) => {
+    const cfg = get().config;
+    const mode = cfg?.copilot_mode ?? 'interview';
+    const action = opts.action ?? 'reply';
+    const stance = opts.stance === undefined ? null : opts.stance;
+    const lastRemote = [...get().transcripts]
+      .reverse()
+      .find((t) => t.speaker === 'remote');
+    const targetUtterance =
+      opts.targetUtterance ??
+      (lastRemote ? `${lastRemote.original} (${lastRemote.translated})` : undefined);
+    const query = (opts.customQuestion ?? lastRemote?.original ?? '').trim();
+
+    let ragSnippets: RagSnippet[] = [];
+    try {
+      ragSnippets = await window.api.searchRag(query || 'experience project summary', 4);
+    } catch {
+      ragSnippets = [];
+    }
+
+    const requestId = `reply_${Date.now()}`;
+    activeReplyRequestId = requestId;
+    lastReplyTriggeredAt = Date.now();
+    set({
+      showReplyCard: true,
+      detectedPromptEntry: null,
+      selectedStance: stance,
+      replyAction: action,
+      replyStreaming: true,
+      replyText: '',
+      replyError: null,
+      replyRagSnippets: ragSnippets,
+      lastReplyParams: {
+        stance,
+        customQuestion: opts.customQuestion,
+        targetUtterance,
+        action,
+      },
+      copilotStreaming: true,
+      copilotText: '',
+      copilotError: null,
+      copilotRagSnippets: ragSnippets,
+    });
+
+    sendWs({
+      type: 'trigger_copilot',
+      request_id: requestId,
+      mode,
+      action,
+      stance,
+      target_utterance: targetUtterance ?? null,
+      rag_context: ragSnippets,
+      custom_question: opts.customQuestion?.trim() || null,
+    });
+  },
+
+  triggerSummary: async () => {
+    const cfg = get().config;
+    const mode = cfg?.copilot_mode ?? 'meeting';
+    const requestId = `sum_${Date.now()}`;
+    activeSummaryRequestId = requestId;
+    set({
+      activeOverlayTab: 'summary',
+      summaryStreaming: true,
+      summaryText: '',
+      summaryError: null,
+    });
+
+    sendWs({
+      type: 'trigger_copilot',
+      request_id: requestId,
+      mode,
+      action: 'summary',
+      stance: null,
+      target_utterance: null,
+      rag_context: [],
+      custom_question: null,
+    });
+  },
+
+  triggerAsk: async (question) => {
+    const trimmed = question.trim();
+    if (!trimmed) return;
+    const cfg = get().config;
+    const mode = cfg?.copilot_mode ?? 'interview';
+
+    let ragSnippets: RagSnippet[] = [];
+    try {
+      ragSnippets = await window.api.searchRag(trimmed, 4);
+    } catch {
+      ragSnippets = [];
+    }
+
+    const requestId = `ask_${Date.now()}`;
+    const newItem: QaItem = {
+      id: requestId,
+      question: trimmed,
+      answer: '',
+      streaming: true,
+      error: null,
+      ragSnippets,
+      createdAt: Date.now(),
+    };
+
+    set((prev) => ({
+      activeOverlayTab: 'ask',
+      qaItems: [...prev.qaItems, newItem],
+    }));
+
+    sendWs({
+      type: 'trigger_copilot',
+      request_id: requestId,
+      mode,
+      action: 'ask',
+      stance: null,
+      target_utterance: null,
+      rag_context: ragSnippets,
+      custom_question: trimmed,
+    });
+  },
+
+  triggerCopilot: async (customQuestion) => {
+    await get().triggerReply({
+      customQuestion,
+      targetUtterance: customQuestion,
+      action: 'reply',
+    });
+  },
+
+  testProvider: (provider) => {
+    const cfg = get().config;
+    if (cfg) {
+      sendWs({ type: 'update_config', config: cfg });
+    }
+    sendWs({ type: 'test_provider', provider });
+  },
+
+  speakTest: (direction, text) => {
+    const cfg = get().config;
+    if (cfg) {
+      sendWs({ type: 'update_config', config: cfg });
+    }
+    sendWs({ type: 'speak_test', direction, text });
+  },
+
+  requestReview: (meetingId, utterances) => {
+    const requestId = `rev_${Date.now()}`;
+    return new Promise<MeetingReviewReport>((resolve, reject) => {
+      set((prev) => ({
+        pendingReviews: {
+          ...prev.pendingReviews,
+          [requestId]: async (res) => {
+            if (res.report) {
+              await window.api.saveMeetingReview(meetingId, res.report);
+              resolve(res.report);
+            } else {
+              reject(new Error(res.error || '生成復盤報告失敗'));
+            }
+          },
+        },
+      }));
+      sendWs({
+        type: 'generate_review',
+        request_id: requestId,
+        utterances,
+      });
+    });
+  },
+
+  toggleClickThrough: async () => {
+    const next = !get().clickThrough;
+    set({ clickThrough: next });
+    await window.api.setOverlayClickThrough(next);
+  },
+
+  toggleStealth: async () => {
+    const next = !get().stealthEnabled;
+    set({ stealthEnabled: next });
+    await window.api.setOverlayContentProtection(next);
+  },
+
+  setOverlayOpacity: async (opacity) => {
+    set({ overlayOpacity: opacity });
+    await window.api.setOverlayOpacity(opacity);
+  },
+
+  setOverlayMode: async (mode) => {
+    const actual = await window.api.setOverlayMode(mode);
+    set({ overlayMode: actual });
+  },
+
+  toggleOverlayMode: async () => {
+    const next = get().overlayMode === 'panel' ? 'subtitle' : 'panel';
+    const actual = await window.api.setOverlayMode(next);
+    set({ overlayMode: actual });
+  },
+
+  toggleSubtitleFontSize: () => {
+    set((prev) => ({
+      subtitleFontSize: prev.subtitleFontSize === 'normal' ? 'large' : 'normal',
+    }));
+  },
+
+  toggleSubtitleShowOriginal: () => {
+    set((prev) => ({
+      subtitleShowOriginal: !prev.subtitleShowOriginal,
+    }));
+  },
+}));

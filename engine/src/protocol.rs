@@ -1,0 +1,257 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct EngineConfig {
+    pub source_lang: String,
+    pub target_lang: String,
+    pub user_lang: String,
+    pub outgoing_target_lang: String,
+
+    pub asr_provider: String, // "gemini_live" | "gemini" | "deepgram" | "openai"
+    pub llm_provider: String, // "gemini" | "openai" | "groq" | "ollama"
+    pub tts_provider: String, // "gemini" | "cartesia" | "openai"
+
+    pub gemini_api_key: String,
+    pub gemini_model: String,
+    #[serde(default = "default_gemini_live_model")]
+    pub gemini_live_model: String,
+    pub gemini_tts_model: String,
+    pub gemini_voice: String,
+
+    pub deepgram_api_key: String,
+
+    pub openai_api_key: String,
+    pub openai_base_url: String,
+    pub openai_model: String,
+    pub openai_tts_voice: String,
+
+    pub groq_api_key: String,
+    pub groq_model: String,
+
+    pub ollama_base_url: String,
+    pub ollama_model: String,
+
+    pub cartesia_api_key: String,
+    pub cartesia_voice_id: String,
+
+    pub mic_device: Option<String>,
+    pub headphone_device: Option<String>,
+    pub virtual_mic_device: Option<String>,
+    pub system_audio_source: Option<String>,
+
+    #[serde(default = "default_true")]
+    pub capture_mic_enabled: bool,
+    #[serde(default = "default_true")]
+    pub capture_system_enabled: bool,
+    #[serde(default = "default_vad_silence_ms")]
+    pub vad_silence_ms: u64,
+    #[serde(default = "default_true")]
+    pub smart_sentence_merge: bool,
+    #[serde(default = "default_true")]
+    pub multi_speaker_enabled: bool,
+
+    pub outgoing_dubbing_enabled: bool,
+    pub incoming_dubbing_enabled: bool,
+    pub ptt_mode: bool,
+    pub auto_copilot_on_question: bool,
+    pub copilot_mode: String, // "interview" | "meeting"
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_vad_silence_ms() -> u64 {
+    450
+}
+
+fn default_reply_action() -> String {
+    "reply".into()
+}
+
+fn default_gemini_live_model() -> String {
+    "gemini-2.5-flash-native-audio-preview-12-2025".into()
+}
+
+impl EngineConfig {
+    pub fn with_defaults() -> Self {
+        Self {
+            source_lang: "en".into(),
+            target_lang: "zh-TW".into(),
+            user_lang: "zh-TW".into(),
+            outgoing_target_lang: "en".into(),
+            asr_provider: "gemini_live".into(),
+            llm_provider: "gemini".into(),
+            tts_provider: "gemini".into(),
+            gemini_api_key: String::new(),
+            gemini_model: "gemini-2.5-flash".into(),
+            gemini_live_model: default_gemini_live_model(),
+            gemini_tts_model: "gemini-2.5-flash-preview-tts".into(),
+            gemini_voice: "Kore".into(),
+            deepgram_api_key: String::new(),
+            openai_api_key: String::new(),
+            openai_base_url: "https://api.openai.com/v1".into(),
+            openai_model: "gpt-4o-mini".into(),
+            openai_tts_voice: "alloy".into(),
+            groq_api_key: String::new(),
+            groq_model: "llama-3.3-70b-versatile".into(),
+            ollama_base_url: "http://127.0.0.1:11434/v1".into(),
+            ollama_model: "qwen2.5:7b".into(),
+            cartesia_api_key: String::new(),
+            cartesia_voice_id: "a0e99841-438c-4a64-b679-ae501e7d6091".into(),
+            mic_device: None,
+            headphone_device: None,
+            virtual_mic_device: None,
+            system_audio_source: None,
+            capture_mic_enabled: true,
+            capture_system_enabled: true,
+            vad_silence_ms: 450,
+            smart_sentence_merge: true,
+            multi_speaker_enabled: true,
+            outgoing_dubbing_enabled: false,
+            incoming_dubbing_enabled: false,
+            ptt_mode: false,
+            auto_copilot_on_question: true,
+            copilot_mode: "interview".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    pub is_default: bool,
+    pub is_virtual_cable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RagSnippet {
+    pub document_name: String,
+    pub content: String,
+    pub score: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscriptEntry {
+    pub id: String,
+    pub speaker: String, // "remote" | "user"
+    #[serde(default)]
+    pub speaker_label: Option<String>, // "A", "B", "C", "D", "ME"
+    #[serde(default)]
+    pub pitch_hz: Option<f32>,
+    #[serde(default)]
+    pub intent: Option<String>, // "question" | "objection" | "action"
+    pub original: String,
+    pub translated: String,
+    pub timestamp_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpeakingReviewItem {
+    pub original: String,
+    pub corrected: String,
+    pub natural_business: String,
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeetingReviewReport {
+    pub summary_zh: String,
+    pub summary_en: String,
+    pub action_items: Vec<String>,
+    pub speaking_review: Vec<SpeakingReviewItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientCommand {
+    GetDevices,
+    UpdateConfig {
+        config: EngineConfig,
+    },
+    StartSession,
+    StopSession,
+    SetPtt {
+        active: bool,
+    },
+    TestProvider {
+        provider: String,
+    },
+    TriggerCopilot {
+        request_id: String,
+        mode: String,
+        rag_context: Vec<RagSnippet>,
+        custom_question: Option<String>,
+        #[serde(default = "default_reply_action")]
+        action: String,
+        #[serde(default)]
+        stance: Option<String>,
+        #[serde(default)]
+        target_utterance: Option<String>,
+    },
+    GenerateReview {
+        request_id: String,
+        utterances: Vec<TranscriptEntry>,
+    },
+    SpeakTest {
+        direction: String, // "incoming" (headphones) | "outgoing" (virtual mic)
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EngineEvent {
+    EngineStatus {
+        state: String, // "idle" | "running" | "error"
+        loopback_mode: String,
+        message: Option<String>,
+    },
+    DevicesList {
+        inputs: Vec<AudioDeviceInfo>,
+        outputs: Vec<AudioDeviceInfo>,
+        vb_cable_detected: bool,
+        vb_cable_name: Option<String>,
+    },
+    AudioLevels {
+        remote_rms: f32,
+        user_rms: f32,
+        remote_vad: bool,
+        user_vad: bool,
+    },
+    Transcript {
+        entry: TranscriptEntry,
+        is_final: bool,
+        latency_ms: u64,
+    },
+    TranscriptRemove {
+        id: String,
+    },
+    CopilotChunk {
+        request_id: String,
+        delta: String,
+        done: bool,
+        error: Option<String>,
+    },
+    LiveSummary {
+        summary_markdown: String,
+        glossary: Vec<String>,
+        updated_at_ms: i64,
+    },
+    ReviewResult {
+        request_id: String,
+        report: Option<MeetingReviewReport>,
+        error: Option<String>,
+    },
+    DubbingStatus {
+        direction: String,
+        state: String, // "synthesizing" | "playing" | "idle" | "error"
+        text: Option<String>,
+    },
+    ProviderTestResult {
+        provider: String,
+        ok: bool,
+        message: String,
+    },
+}
