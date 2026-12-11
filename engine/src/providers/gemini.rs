@@ -76,7 +76,7 @@ pub fn build_streaming_asr_request_body(
 
 /// Network errors from reqwest embed the request URL; strip it so nothing sensitive reaches logs or the UI.
 fn redact_req_err(e: reqwest::Error) -> anyhow::Error {
-    anyhow!("Gemini 請求失敗（網路或連線問題）: {}", e.without_url())
+    anyhow!("{}", crate::protocol::i18n_msg("Gemini 請求失敗（網路或連線問題）: {0}", &[e.without_url().to_string()]))
 }
 
 pub async fn test_connection(
@@ -101,7 +101,7 @@ pub async fn test_connection(
         return Err(anyhow!("Gemini HTTP {status}: {body}"));
     }
     let ms = started.elapsed().as_millis();
-    Ok(format!("Gemini ({m}) 連線成功 ({ms}ms)"))
+    Ok(crate::protocol::i18n_msg("Gemini ({0}) 連線成功 ({1}ms)", &[m.to_string(), ms.to_string()]))
 }
 
 pub async fn transcribe_and_translate(

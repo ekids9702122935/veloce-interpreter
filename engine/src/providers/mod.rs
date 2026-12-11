@@ -1003,7 +1003,9 @@ pub async fn generate_meeting_review(
     cfg: &EngineConfig,
     utterances: &[TranscriptEntry],
     mode: &str,
+    report_lang: &str,
 ) -> Result<MeetingReviewReport> {
+    let lang = if report_lang.trim().is_empty() { "Traditional Chinese" } else { report_lang.trim() };
     if utterances.is_empty() {
         return Err(anyhow!("No utterances found for this meeting"));
     }
@@ -1035,7 +1037,7 @@ pub async fn generate_meeting_review(
             "You are a senior bilingual meeting analyst and English speaking coach. \
 Analyze the transcript and return ONLY valid JSON matching this schema:\n\
 {{\n\
-  \"summary_zh\": \"Traditional Chinese executive summary\",\n\
+  \"summary_zh\": \"executive summary written in {lang}\",\n\
   \"summary_en\": \"English executive summary\",\n\
   \"action_items\": [\"item 1\", \"item 2\"],\n\
   \"speaking_review\": [\n\
@@ -1043,27 +1045,28 @@ Analyze the transcript and return ONLY valid JSON matching this schema:\n\
       \"original\": \"exact sentence spoken by [User]\",\n\
       \"corrected\": \"grammatically corrected English version (or English translation if User spoke Chinese)\",\n\
       \"natural_business\": \"more idiomatic, polished workplace/interview English\",\n\
-      \"explanation\": \"brief explanation in Traditional Chinese\"\n\
+      \"explanation\": \"brief explanation written in {lang}\"\n\
     }}\n\
   ]\n\
 }}\n\
 {review_rule} Output raw JSON only, no markdown fences."
         )
     } else {
+        format!(
         "You are a professional meeting secretary. Turn the transcript into meeting minutes. \
 Use only what is actually said; never invent decisions, owners, deadlines or numbers. If something is not stated, omit it. \
-Return ONLY valid JSON matching this schema (write all values in Traditional Chinese, keep names, product names and technical terms in their original spelling):\n\
-{\n\
+Return ONLY valid JSON matching this schema (write all values in {lang}, keep names, product names and technical terms in their original spelling):\n\
+{{\n\
   \"summary_zh\": \"3-5 sentence executive summary\",\n\
   \"summary_en\": \"the same summary in English\",\n\
   \"key_points\": [\"key discussion point\"],\n\
   \"decisions\": [\"decision that was made\"],\n\
   \"action_items\": [\"task - owner: X (only if stated) - due: Y (only if stated)\"],\n\
   \"open_questions\": [\"unresolved question or risk\"],\n\
-  \"minutes_md\": \"structured minutes in Markdown: ## 議題 / ## 討論重點 / ## 決議 / ## 待辦事項 / ## 待釐清事項; omit empty sections\"\n\
-}\n\
+  \"minutes_md\": \"structured minutes in Markdown: sections for topics, discussion points, decisions, action items and open questions, with headings written in {lang}; omit empty sections\"\n\
+}}\n\
 Do NOT include any speaking-correction or language-coaching content. Output raw JSON only, no markdown fences."
-            .to_string()
+        )
     };
 
     let mut raw = String::new();

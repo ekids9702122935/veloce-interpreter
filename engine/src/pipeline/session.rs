@@ -455,7 +455,7 @@ pub fn start_session(
                     let _ = events_c.send(EngineEvent::EngineStatus {
                         state: "running".into(),
                         loopback_mode: lb_mode,
-                        message: Some(format!("AssemblyAI 連線失敗：{e}")),
+                        message: Some(crate::protocol::i18n_msg("AssemblyAI 連線失敗：{0}", &[e.to_string()])),
                     });
                 }
             });
@@ -528,7 +528,7 @@ pub fn start_session(
                     let _ = events_c.send(EngineEvent::EngineStatus {
                         state: "running".into(),
                         loopback_mode: lb_mode,
-                        message: Some(format!("Deepgram 連線失敗：{e}")),
+                        message: Some(crate::protocol::i18n_msg("Deepgram 連線失敗：{0}", &[e.to_string()])),
                     });
                 }
             });
@@ -622,8 +622,9 @@ pub fn start_session(
                     let _ = events_c.send(EngineEvent::EngineStatus {
                         state: "running".into(),
                         loopback_mode: lb_mode,
-                        message: Some(format!(
-                            "Gemini Live 串流連線失敗，已自動切換為高速分段模式 ({e})"
+                        message: Some(crate::protocol::i18n_msg(
+                            "Gemini Live 串流連線失敗，已自動切換為高速分段模式 ({0})",
+                            &[e.to_string()],
                         )),
                     });
                 }
@@ -1378,7 +1379,7 @@ fn spawn_segment_speaker_worker(
                         let _ = events_tx.send(EngineEvent::EngineStatus {
                             state: "running".into(),
                             loopback_mode: "active".into(),
-                            message: Some(format!("AI 辨識提示: {e}")),
+                            message: Some(crate::protocol::i18n_msg("AI 辨識提示: {0}", &[e.to_string()])),
                         });
                     }
                 }

@@ -8,6 +8,8 @@ import {
   ExternalLink,
   FileText,
   History,
+  Home,
+  Power,
   Mic,
   RefreshCw,
   Search,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { UsagePanel } from './UsagePanel';
+import { HomePanel } from './HomePanel';
 import {
   getSpeakerStyle,
   INPUT_LANGUAGE_OPTIONS,
@@ -28,9 +31,10 @@ import {
   type RagDocumentInfo,
   type RagSnippet,
 } from '../types';
-import { t as tr, getLang, setLang, UI_LANGUAGES, type UiLang } from '../i18n';
+import { t as tr, getLang, setLang, dateLocale, UI_LANGUAGES, type UiLang } from '../i18n';
+import { EXPORT_KEYS } from '../i18n/engineMessages';
 
-type TabKey = 'api' | 'audio' | 'rag' | 'history';
+type TabKey = 'home' | 'api' | 'audio' | 'rag' | 'history';
 
 export const DashboardApp: React.FC = () => {
   const {
@@ -53,7 +57,7 @@ export const DashboardApp: React.FC = () => {
     requestReview,
   } = useAppStore();
 
-  const [tab, setTab] = useState<TabKey>('api');
+  const [tab, setTab] = useState<TabKey>('home');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   // RAG state
@@ -86,6 +90,22 @@ export const DashboardApp: React.FC = () => {
     void loadRag();
     void loadMeetings();
   }, [tab]);
+
+  const openTab = async (next: TabKey, meetingId?: string | null) => {
+    setTab(next);
+    if (next === 'history' && meetingId) {
+      setSelectedMeeting(await window.api.getMeetingDetails(meetingId));
+    }
+  };
+
+  // After a session ends the main process sends us back here, pointing at the finished record.
+  useEffect(
+    () =>
+      window.api.onNavigate((p) => {
+        void openTab(p.tab as TabKey, p.meetingId);
+      }),
+    [],
+  );
 
   if (!config) {
     return (
@@ -188,6 +208,7 @@ export const DashboardApp: React.FC = () => {
 
         <nav className="flex-1 space-y-1">
           {[
+            { id: 'home', label: tr('主頁 · 規劃'), icon: Home },
             { id: 'api', label: tr('API 與模型設定'), icon: Cpu },
             { id: 'audio', label: tr('音訊與 VB-CABLE 精靈'), icon: Mic },
             { id: 'rag', label: tr('知識庫 (本地 RAG)'), icon: BookOpen },
@@ -214,10 +235,11 @@ export const DashboardApp: React.FC = () => {
 
         <div className="space-y-2">
           <button
-            onClick={() => void window.api.setOverlayMode('subtitle')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600/80 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+            onClick={() => void window.api.quitApp()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-rose-500/15 hover:text-rose-200"
           >
-            {tr('開啟螢幕下方電影字幕模式')}
+            <Power className="h-3.5 w-3.5" />
+            {tr('結束程式')}
           </button>
           <div className="rounded-xl border border-white/10 bg-slate-900/60 p-3 text-[11px] text-slate-400 space-y-1">
             <div className="font-semibold text-slate-200">{tr('全域快捷鍵')}</div>
@@ -242,6 +264,8 @@ export const DashboardApp: React.FC = () => {
         )}
 
         {/* TAB 1: API & PROVIDERS */}
+        {tab === 'home' && <HomePanel onOpenTab={(next, mid) => void openTab(next, mid)} />}
+
         {tab === 'api' && (
           <div className="mx-auto max-w-4xl space-y-6">
             <div>
@@ -1300,9 +1324,10 @@ export const DashboardApp: React.FC = () => {
                       </button>
                       <button
                         onClick={() =>
-                          void window.api.exportMeetingMarkdown(
-                            selectedMeeting.meeting.id,
-                          )
+                          void window.api.exportMeetingMarkdown(selectedMeeting.meeting.id, {
+                            labels: Object.fromEntries(EXPORT_KEYS.map((k) => [k, tr(k)])),
+                            locale: dateLocale(),
+                          })
                         }
                         className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold hover:bg-white/10"
                       >

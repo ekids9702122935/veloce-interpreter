@@ -102,3 +102,38 @@ export function t(key: string, params?: ReadonlyArray<unknown>): string {
 export function useLang(): UiLang {
   return useSyncExternalStore(subscribe, getLang, getLang);
 }
+
+/**
+ * Decode a message produced by the engine or main process. Plain strings pass through unchanged; encoded
+ * messages (`i18n:{"k":<zh-TW template>,"p":[params]}`) are translated, and params that are encoded
+ * messages themselves are decoded recursively.
+ */
+export function tEngine(msg: string | null | undefined): string {
+  if (!msg) return msg ?? '';
+  if (!msg.startsWith('i18n:')) return msg;
+  try {
+    const parsed = JSON.parse(msg.slice(5)) as { k: string; p?: unknown[] };
+    const params = (parsed.p ?? []).map((p) => (typeof p === 'string' ? tEngine(p) : String(p ?? '')));
+    return t(parsed.k, params);
+  } catch {
+    return msg;
+  }
+}
+
+/** Locale tag for dates in the current UI language. */
+export function dateLocale(): string {
+  return current === 'zh-TW' ? 'zh-TW' : current === 'zh-CN' ? 'zh-CN' : current;
+}
+
+/** Language name given to the AI so generated reports are written in the UI language. */
+export function reportLanguageName(): string {
+  const names: Record<UiLang, string> = {
+    'zh-TW': 'Traditional Chinese (Taiwan)',
+    'zh-CN': 'Simplified Chinese',
+    en: 'English',
+    ja: 'Japanese',
+    ko: 'Korean',
+    es: 'Spanish',
+  };
+  return names[current];
+}

@@ -27,6 +27,25 @@ export const electronApi = {
     ipcRenderer.invoke('overlay:set-mode', mode),
   toggleOverlay: (): Promise<void> => ipcRenderer.invoke('overlay:toggle'),
   minimizeOverlay: (): Promise<void> => ipcRenderer.invoke('overlay:minimize'),
+  listPlans: () => ipcRenderer.invoke('plans:list'),
+  savePlan: (plan: unknown) => ipcRenderer.invoke('plans:save', plan),
+  deletePlan: (planId: string): Promise<void> => ipcRenderer.invoke('plans:delete', planId),
+  markPlanStarted: (planId: string, meetingId: string): Promise<void> =>
+    ipcRenderer.invoke('plans:mark-started', { planId, meetingId }),
+  startSessionFromPlan: (planId: string | null, mode: 'panel' | 'subtitle'): Promise<void> =>
+    ipcRenderer.invoke('session:start-from-plan', { planId, mode }),
+  endSessionToHome: (meetingId: string | null): Promise<void> =>
+    ipcRenderer.invoke('session:end-to-home', meetingId),
+  onSessionBegin: (cb: (payload: { planId: string | null; mode: 'panel' | 'subtitle' }) => void) => {
+    const handler = (_e: unknown, p: { planId: string | null; mode: 'panel' | 'subtitle' }) => cb(p);
+    ipcRenderer.on('session:begin', handler);
+    return () => ipcRenderer.removeListener('session:begin', handler);
+  },
+  onNavigate: (cb: (payload: { tab: string; meetingId?: string | null }) => void) => {
+    const handler = (_e: unknown, p: { tab: string; meetingId?: string | null }) => cb(p);
+    ipcRenderer.on('nav:go', handler);
+    return () => ipcRenderer.removeListener('nav:go', handler);
+  },
   quitApp: (): Promise<void> => ipcRenderer.invoke('app:quit'),
   openDashboard: (): Promise<void> => ipcRenderer.invoke('dashboard:open'),
   openExternalUrl: (url: string): Promise<void> =>
@@ -62,8 +81,10 @@ export const electronApi = {
     ipcRenderer.invoke('meetings:details', meetingId),
   deleteMeeting: (meetingId: string): Promise<void> =>
     ipcRenderer.invoke('meetings:delete', meetingId),
-  exportMeetingMarkdown: (meetingId: string): Promise<string | null> =>
-    ipcRenderer.invoke('meetings:export-md', meetingId),
+  exportMeetingMarkdown: (
+    meetingId: string,
+    opts?: { labels: Record<string, string>; locale: string },
+  ): Promise<string | null> => ipcRenderer.invoke('meetings:export-md', meetingId, opts),
 
   // API usage metering
   getUsage: (): Promise<unknown> => ipcRenderer.invoke('usage:get'),

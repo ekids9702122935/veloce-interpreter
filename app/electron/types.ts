@@ -109,6 +109,22 @@ export interface MeetingRecord {
   has_review: boolean;
 }
 
+export interface MeetingPlan {
+  id: string;
+  title: string;
+  kind: 'meeting' | 'interview';
+  scheduled_at: number | null;
+  participants: string;
+  agenda: string;
+  background: string;
+  notes: string;
+  doc_ids: string[];
+  status: 'planned' | 'done';
+  meeting_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface MeetingDetails {
   meeting: MeetingRecord;
   utterances: TranscriptEntry[];

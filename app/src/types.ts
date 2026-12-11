@@ -112,6 +112,22 @@ export interface MeetingRecord {
   has_review: boolean;
 }
 
+export interface MeetingPlan {
+  id: string;
+  title: string;
+  kind: 'meeting' | 'interview';
+  scheduled_at: number | null;
+  participants: string;
+  agenda: string;
+  background: string;
+  notes: string;
+  doc_ids: string[];
+  status: 'planned' | 'done';
+  meeting_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface MeetingDetails {
   meeting: MeetingRecord;
   utterances: TranscriptEntry[];
@@ -154,6 +170,17 @@ export interface ElectronApiBridge {
   deleteRagDocument: (docId: string) => Promise<void>;
   searchRag: (query: string, topK?: number) => Promise<RagSnippet[]>;
 
+  listPlans: () => Promise<MeetingPlan[]>;
+  savePlan: (plan: MeetingPlan) => Promise<MeetingPlan>;
+  deletePlan: (planId: string) => Promise<void>;
+  markPlanStarted: (planId: string, meetingId: string) => Promise<void>;
+  startSessionFromPlan: (planId: string | null, mode: 'panel' | 'subtitle') => Promise<void>;
+  endSessionToHome: (meetingId: string | null) => Promise<void>;
+  onSessionBegin: (
+    cb: (payload: { planId: string | null; mode: 'panel' | 'subtitle' }) => void,
+  ) => () => void;
+  onNavigate: (cb: (payload: { tab: string; meetingId?: string | null }) => void) => () => void;
+
   createMeeting: (title?: string) => Promise<MeetingRecord>;
   endMeeting: (meetingId: string) => Promise<void>;
   appendUtterance: (meetingId: string, entry: TranscriptEntry) => Promise<void>;
@@ -162,7 +189,10 @@ export interface ElectronApiBridge {
   listMeetings: () => Promise<MeetingRecord[]>;
   getMeetingDetails: (meetingId: string) => Promise<MeetingDetails | null>;
   deleteMeeting: (meetingId: string) => Promise<void>;
-  exportMeetingMarkdown: (meetingId: string) => Promise<string | null>;
+  exportMeetingMarkdown: (
+    meetingId: string,
+    opts?: { labels: Record<string, string>; locale: string },
+  ) => Promise<string | null>;
 
   onShortcutAction: (cb: (action: string) => void) => () => void;
   onConfigUpdated: (cb: (config: EngineConfig) => void) => () => void;

@@ -184,6 +184,12 @@ pub struct MeetingReviewReport {
     pub minutes_md: String,
 }
 
+/// A user-facing message the UI translates: the zh-TW template is the i18n key, `{0}`, `{1}` are filled from
+/// `params` (which may themselves be encoded messages). The UI decodes it with `tEngine`.
+pub fn i18n_msg(template: &str, params: &[String]) -> String {
+    format!("i18n:{}", serde_json::json!({ "k": template, "p": params }))
+}
+
 fn default_review_mode() -> String {
     "interview".into()
 }
@@ -221,6 +227,9 @@ pub enum ClientCommand {
         /// "meeting" = professional minutes only; "interview" = adds sentence-by-sentence speaking review.
         #[serde(default = "default_review_mode")]
         mode: String,
+        /// Language name the report text should be written in (the user's UI language), e.g. "Japanese".
+        #[serde(default)]
+        report_lang: String,
     },
     SpeakTest {
         direction: String, // "incoming" (headphones) | "outgoing" (virtual mic)

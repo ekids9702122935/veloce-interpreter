@@ -235,7 +235,7 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
                     let _ = state.events_tx.send(EngineEvent::EngineStatus {
                         state: "error".into(),
                         loopback_mode: "failed".into(),
-                        message: Some(format!("無法啟動音訊引擎: {e}")),
+                        message: Some(protocol::i18n_msg("無法啟動音訊引擎: {0}", &[e.to_string()])),
                     });
                 }
                 Err(e) => {
@@ -369,12 +369,13 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
             request_id,
             utterances,
             mode,
+            report_lang,
         } => {
             let cfg = state.config.read().await.clone();
             let http = state.http.clone();
             let events = state.events_tx.clone();
             tokio::spawn(async move {
-                match generate_meeting_review(&http, &cfg, &utterances, &mode).await {
+                match generate_meeting_review(&http, &cfg, &utterances, &mode, &report_lang).await {
                     Ok(report) => {
                         let _ = events.send(EngineEvent::ReviewResult {
                             request_id,
@@ -442,7 +443,7 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
                                     let _ = events.send(EngineEvent::DubbingStatus {
                                         direction,
                                         state: "error".into(),
-                                        text: Some(format!("找不到 VB-CABLE 裝置: {e}")),
+                                        text: Some(protocol::i18n_msg("找不到 VB-CABLE 裝置: {0}", &[e.to_string()])),
                                     });
                                 }
                             }
@@ -473,7 +474,7 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
                                     let _ = events.send(EngineEvent::DubbingStatus {
                                         direction,
                                         state: "error".into(),
-                                        text: Some(format!("耳機播音失敗: {e}")),
+                                        text: Some(protocol::i18n_msg("耳機播音失敗: {0}", &[e.to_string()])),
                                     });
                                 }
                             }

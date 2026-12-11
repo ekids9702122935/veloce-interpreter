@@ -295,12 +295,12 @@ async fn connect_deepgram(api_key: &str, language: &str, glossary: &str, diarize
             Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => {
                 let status = resp.status();
                 if status.as_u16() == 401 || status.as_u16() == 403 {
-                    return Err(anyhow!("Deepgram 拒絕此 API Key（HTTP {status}），請確認金鑰是否正確"));
+                    return Err(anyhow!("{}", crate::protocol::i18n_msg("Deepgram 拒絕此 API Key（HTTP {0}），請確認金鑰是否正確", &[status.to_string()])));
                 }
                 last_err = format!("Deepgram HTTP {status}");
             }
             Err(e) => {
-                last_err = format!("Deepgram 連線失敗: {e}");
+                last_err = crate::protocol::i18n_msg("Deepgram 連線失敗: {0}", &[e.to_string()]);
             }
         }
     }

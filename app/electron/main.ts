@@ -112,6 +112,7 @@ function createOverlayWindow(): BrowserWindow {
     transparent: true,
     alwaysOnTop: true,
     skipTaskbar: false,
+    show: false,
     resizable: true,
     hasShadow: false,
     webPreferences: {
@@ -175,6 +176,8 @@ function createDashboardWindow(): BrowserWindow {
   win.on('closed', () => {
     restoreOverlayTop();
     dashboardWin = null;
+    // Closing the home window while no session is running quits the app.
+    if (!overlayWin || overlayWin.isDestroyed() || !overlayWin.isVisible()) app.quit();
   });
   win.once('ready-to-show', () => raiseDashboard(win));
   dashboardWin = win;
@@ -195,6 +198,7 @@ function registerShortcuts(): void {
   globalShortcut.register('CommandOrControl+Shift+H', () => {
     if (!overlayWin || overlayWin.isDestroyed()) {
       overlayWin = createOverlayWindow();
+      overlayWin.show();
       return;
     }
     if (overlayWin.isVisible()) {
@@ -348,11 +352,43 @@ function registerIpc(): void {
   ipcMain.handle('overlay:toggle', () => {
     if (!overlayWin || overlayWin.isDestroyed()) {
       overlayWin = createOverlayWindow();
+      overlayWin.show();
     } else if (overlayWin.isVisible()) {
       overlayWin.hide();
     } else {
       overlayWin.show();
     }
+  });
+
+  // Plans (pre-planned meetings / interviews)
+  ipcMain.handle('plans:list', () => storage.listPlans());
+  ipcMain.handle('plans:save', (_e, plan: Parameters<LocalStorage['savePlan']>[0]) =>
+    storage.savePlan(plan),
+  );
+  ipcMain.handle('plans:delete', (_e, planId: string) => storage.deletePlan(planId));
+  ipcMain.handle('plans:mark-started', (_e, p: { planId: string; meetingId: string }) =>
+    storage.markPlanStarted(p.planId, p.meetingId),
+  );
+
+  // Home window -> overlay: shrink the home window and start the session with the plan's context.
+  ipcMain.handle(
+    'session:start-from-plan',
+    (_e, p: { planId: string | null; mode: 'panel' | 'subtitle' }) => {
+      if (!overlayWin || overlayWin.isDestroyed()) overlayWin = createOverlayWindow();
+      if (dashboardWin && !dashboardWin.isDestroyed()) dashboardWin.minimize();
+      restoreOverlayTop();
+      overlayWin.show();
+      overlayWin.webContents.send('session:begin', p);
+    },
+  );
+
+  // Overlay -> home window: session finished, bring the home window (with the record) back.
+  ipcMain.handle('session:end-to-home', (_e, meetingId: string | null) => {
+    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide();
+    const win = createDashboardWindow();
+    const send = () => win.webContents.send('nav:go', { tab: 'history', meetingId });
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+    else send();
   });
 
   ipcMain.handle('dashboard:open', () => {
@@ -440,19 +476,22 @@ function registerIpc(): void {
   ipcMain.handle('meetings:delete', (_e, meetingId: string) =>
     storage.deleteMeeting(meetingId),
   );
-  ipcMain.handle('meetings:export-md', async (_e, meetingId: string) => {
-    const md = storage.exportMeetingMarkdown(meetingId);
+  ipcMain.handle(
+    'meetings:export-md',
+    async (_e, meetingId: string, opts?: { labels: Record<string, string>; locale: string }) => {
+    const md = storage.exportMeetingMarkdown(meetingId, opts?.labels, opts?.locale);
     if (!md) return null;
     const parent = dashboardWin ?? overlayWin ?? undefined;
     const saved = await dialog.showSaveDialog(parent as BrowserWindow, {
-      title: '匯出會議筆記與復盤報告',
+      title: opts?.labels?.['匯出會議筆記與復盤報告'] ?? '匯出會議筆記與復盤報告',
       defaultPath: `meeting-review-${meetingId.slice(0, 8)}.md`,
       filters: [{ name: 'Markdown', extensions: ['md'] }],
     });
     if (saved.canceled || !saved.filePath) return null;
     fs.writeFileSync(saved.filePath, md, 'utf8');
     return saved.filePath;
-  });
+  },
+  );
 }
 
 app.whenReady().then(async () => {
@@ -473,11 +512,9 @@ app.whenReady().then(async () => {
   registerIpc();
   registerShortcuts();
 
+  // The overlay stays hidden until a session starts; the home window is the main entry point.
   overlayWin = createOverlayWindow();
-  // Open Dashboard on initial launch if no API key configured yet so user can paste Gemini key immediately
-  if (!currentConfig.gemini_api_key && !currentConfig.deepgram_api_key && !currentConfig.assemblyai_api_key && !currentConfig.openai_api_key) {
-    createDashboardWindow();
-  }
+  createDashboardWindow();
 });
 
 app.on('will-quit', () => {

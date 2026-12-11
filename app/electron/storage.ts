@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import initSqlJs, { type Database } from 'sql.js';
 import type {
   MeetingDetails,
+  MeetingPlan,
   MeetingRecord,
   MeetingReviewReport,
   RagDocumentInfo,
@@ -61,6 +62,21 @@ export class LocalStorage {
         translated TEXT NOT NULL,
         timestamp_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS plans (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scheduled_at INTEGER,
+        participants TEXT NOT NULL DEFAULT '',
+        agenda TEXT NOT NULL DEFAULT '',
+        background TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        doc_ids TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'planned',
+        meeting_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS rag_documents (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -87,6 +103,88 @@ export class LocalStorage {
   private persist(): void {
     const data = this.db.export();
     fs.writeFileSync(this.dbPath, Buffer.from(data));
+  }
+
+  listPlans(): MeetingPlan[] {
+    const res = this.db.exec(
+      `SELECT id, title, kind, scheduled_at, participants, agenda, background, notes, doc_ids,
+              status, meeting_id, created_at, updated_at
+       FROM plans ORDER BY COALESCE(scheduled_at, created_at) DESC`,
+    );
+    if (res.length === 0) return [];
+    return res[0].values.map((r) => {
+      let docIds: string[] = [];
+      try {
+        docIds = JSON.parse(String(r[8] ?? '[]')) as string[];
+      } catch {
+        docIds = [];
+      }
+      return {
+        id: String(r[0]),
+        title: String(r[1]),
+        kind: String(r[2]) === 'interview' ? 'interview' : 'meeting',
+        scheduled_at: r[3] === null ? null : Number(r[3]),
+        participants: String(r[4] ?? ''),
+        agenda: String(r[5] ?? ''),
+        background: String(r[6] ?? ''),
+        notes: String(r[7] ?? ''),
+        doc_ids: docIds,
+        status: String(r[9]) === 'done' ? 'done' : 'planned',
+        meeting_id: r[10] === null ? null : String(r[10]),
+        created_at: Number(r[11]),
+        updated_at: Number(r[12]),
+      } as MeetingPlan;
+    });
+  }
+
+  savePlan(plan: MeetingPlan): MeetingPlan {
+    const now = Date.now();
+    const id = plan.id || randomUUID();
+    const exists = this.listPlans().some((p) => p.id === id);
+    const title = plan.title.trim() || '未命名規劃';
+    const params = [
+      title,
+      plan.kind,
+      plan.scheduled_at,
+      plan.participants,
+      plan.agenda,
+      plan.background,
+      plan.notes,
+      JSON.stringify(plan.doc_ids ?? []),
+      plan.status,
+      plan.meeting_id,
+    ];
+    if (exists) {
+      this.db.run(
+        `UPDATE plans SET title=?, kind=?, scheduled_at=?, participants=?, agenda=?, background=?,
+           notes=?, doc_ids=?, status=?, meeting_id=?, updated_at=? WHERE id=?`,
+        [...params, now, id],
+      );
+    } else {
+      this.db.run(
+        `INSERT INTO plans (title, kind, scheduled_at, participants, agenda, background, notes,
+           doc_ids, status, meeting_id, created_at, updated_at, id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [...params, now, now, id],
+      );
+    }
+    this.persist();
+    return this.listPlans().find((p) => p.id === id)!;
+  }
+
+  deletePlan(planId: string): void {
+    this.db.run('DELETE FROM plans WHERE id = ?', [planId]);
+    this.persist();
+  }
+
+  markPlanStarted(planId: string, meetingId: string): void {
+    this.db.run('UPDATE plans SET meeting_id = ?, status = ?, updated_at = ? WHERE id = ?', [
+      meetingId,
+      'done',
+      Date.now(),
+      planId,
+    ]);
+    this.persist();
   }
 
   createMeeting(title?: string): MeetingRecord {
@@ -213,62 +311,69 @@ export class LocalStorage {
     this.persist();
   }
 
-  exportMeetingMarkdown(meetingId: string): string {
+  exportMeetingMarkdown(
+    meetingId: string,
+    labels: Record<string, string> = {},
+    locale = 'zh-TW',
+  ): string {
+    // Headings come from the renderer in the UI language; the zh-TW text is the fallback.
+    const L = (k: string, ...params: string[]): string =>
+      (labels[k] ?? k).replace(/\{(\d+)\}/g, (_m, i) => params[Number(i)] ?? '');
     const details = this.getMeetingDetails(meetingId);
     if (!details) return '';
     const { meeting, utterances, review } = details;
     const lines: string[] = [
       `# ${meeting.title}`,
-      `- 開始時間: ${new Date(meeting.started_at).toLocaleString('zh-TW')}`,
+      `${L('- 開始時間:')} ${new Date(meeting.started_at).toLocaleString(locale)}`,
       '',
     ];
     if (review) {
-      lines.push('## 重點摘要（中文）', review.summary_zh, '');
-      lines.push('## Executive Summary (EN)', review.summary_en, '');
+      lines.push(`## ${L('重點摘要（中文）')}`, review.summary_zh, '');
+      lines.push(`## ${L('Executive Summary (EN)')}`, review.summary_en, '');
       if (review.key_points && review.key_points.length > 0) {
-        lines.push('## 討論重點', ...review.key_points.map((k) => `- ${k}`), '');
+        lines.push(`## ${L('討論重點')}`, ...review.key_points.map((k) => `- ${k}`), '');
       }
       if (review.decisions && review.decisions.length > 0) {
-        lines.push('## 決議事項', ...review.decisions.map((k) => `- ${k}`), '');
+        lines.push(`## ${L('決議事項')}`, ...review.decisions.map((k) => `- ${k}`), '');
       }
       if (review.action_items.length > 0) {
-        lines.push('## Action Items');
+        lines.push(`## ${L('Action Items')}`);
         for (const item of review.action_items) {
           lines.push(`- [ ] ${item}`);
         }
         lines.push('');
       }
       if (review.open_questions && review.open_questions.length > 0) {
-        lines.push('## 待釐清事項', ...review.open_questions.map((k) => `- ${k}`), '');
+        lines.push(`## ${L('待釐清事項')}`, ...review.open_questions.map((k) => `- ${k}`), '');
       }
       if (review.minutes_md) {
-        lines.push('## 結構化會議紀錄', review.minutes_md, '');
+        lines.push(`## ${L('結構化會議紀錄')}`, review.minutes_md, '');
       }
       if (review.speaking_review.length > 0) {
-        lines.push('## 口說復盤與職場英文改寫');
+        lines.push(`## ${L('口說復盤與職場英文改寫')}`);
         for (const s of review.speaking_review) {
           lines.push(
-            `- **原句**: ${s.original}`,
-            `  - **文法修正**: ${s.corrected}`,
-            `  - **道地職場表達**: ${s.natural_business}`,
-            `  - **解析**: ${s.explanation}`,
+            `- **${L('原句')}**: ${s.original}`,
+            `  - **${L('文法修正')}**: ${s.corrected}`,
+            `  - **${L('道地職場表達')}**: ${s.natural_business}`,
+            `  - **${L('解析')}**: ${s.explanation}`,
           );
         }
         lines.push('');
       }
     }
-    lines.push('## 雙軌逐字稿');
+    lines.push(`## ${L('雙軌逐字稿')}`);
     for (const u of utterances) {
       const who =
         u.speaker === 'remote'
-          ? `對方 (講者 ${u.speaker_label || 'A'})`
-          : '我方 (User)';
-      const ts = new Date(u.timestamp_ms).toLocaleTimeString('zh-TW', {
+          ? L('對方 (講者 {0})', u.speaker_label || 'A')
+          : L('我方 (User)');
+      const ts = new Date(u.timestamp_ms).toLocaleTimeString(locale, {
         hour12: false,
       });
       lines.push(`- **[${ts}] ${who}**: ${u.original}`);
       if (u.translated) {
-        lines.push(`  - 譯文: ${u.translated}`);
+        lines.push(`  - ${L('譯文')}: ${u.translated}`);
       }
     }
     return lines.join('\n');

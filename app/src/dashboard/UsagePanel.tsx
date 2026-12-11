@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { UsageSnapshot } from '../types';
-import { t as tr } from '../i18n';
+import { t as tr, tEngine } from '../i18n';
 
 const PROVIDER_NAMES: Record<string, string> = {
   gemini: 'Gemini',
@@ -153,7 +153,7 @@ export const UsagePanel: React.FC = () => {
           {loadingBalance ? tr('查詢中…') : tr('查詢 Deepgram 剩餘餘額')}
         </button>
         {balance && (
-          <span className={`text-xs ${balance.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{balance.message}</span>
+          <span className={`text-xs ${balance.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{tEngine(balance.message)}</span>
         )}
         <span className="text-[11px] text-slate-500">
           {tr('只有 Deepgram 提供官方餘額查詢；其他服務（Gemini、AssemblyAI 等）請至其官方後台查看剩餘額度。')}

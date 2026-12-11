@@ -30,10 +30,10 @@ pub async fn test_connection(http: &reqwest::Client, api_key: &str) -> Result<St
         .header("Authorization", api_key.trim())
         .send()
         .await
-        .map_err(|e| anyhow!("AssemblyAI 請求失敗（網路或連線問題）: {}", e.without_url()))?;
+        .map_err(|e| anyhow!("{}", crate::protocol::i18n_msg("AssemblyAI 請求失敗（網路或連線問題）: {0}", &[e.without_url().to_string()])))?;
     let status = resp.status();
     if status.as_u16() == 401 || status.as_u16() == 403 {
-        return Err(anyhow!("AssemblyAI 拒絕此 API Key（HTTP {status}）"));
+        return Err(anyhow!("{}", crate::protocol::i18n_msg("AssemblyAI 拒絕此 API Key（HTTP {0}）", &[status.to_string()])));
     }
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
@@ -206,7 +206,7 @@ async fn connect(api_key: &str, glossary: &str, diarize: bool, level: usize) -> 
             Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => {
                 let status = resp.status();
                 if status.as_u16() == 401 || status.as_u16() == 403 {
-                    return Err(anyhow!("AssemblyAI 拒絕此 API Key（HTTP {status}），請確認金鑰是否正確"));
+                    return Err(anyhow!("{}", crate::protocol::i18n_msg("AssemblyAI 拒絕此 API Key（HTTP {0}），請確認金鑰是否正確", &[status.to_string()])));
                 }
                 let body = resp
                     .body()
@@ -216,7 +216,7 @@ async fn connect(api_key: &str, glossary: &str, diarize: bool, level: usize) -> 
                 last_err = format!("AssemblyAI HTTP {status} {body}");
             }
             Err(e) => {
-                last_err = format!("AssemblyAI 連線失敗: {e}");
+                last_err = crate::protocol::i18n_msg("AssemblyAI 連線失敗: {0}", &[e.to_string()]);
             }
         }
     }
@@ -381,7 +381,7 @@ pub async fn spawn_assemblyai_stream(
                             AaiParsed::Error(code, e) => {
                                 tracing::warn!("AssemblyAI error {code}: {e}");
                                 if is_auth_error(code, &e) {
-                                    fatal = Some(anyhow!("AssemblyAI 拒絕此 API Key，請確認金鑰是否正確（{e}）"));
+                                    fatal = Some(anyhow!("{}", crate::protocol::i18n_msg("AssemblyAI 拒絕此 API Key，請確認金鑰是否正確（{0}）", &[e.clone()])));
                                 } else if level < 2 {
                                     // Most likely an option the account/model does not accept: retry with simpler ones.
                                     level += 1;
@@ -405,7 +405,7 @@ pub async fn spawn_assemblyai_stream(
         if session_started.elapsed() < std::time::Duration::from_secs(3) {
             short_sessions += 1;
             if short_sessions >= 6 {
-                return Err(anyhow!("AssemblyAI 連線一直被中斷，請檢查網路或帳號額度"));
+                return Err(anyhow!("{}", crate::protocol::i18n_msg("AssemblyAI 連線一直被中斷，請檢查網路或帳號額度", &[])));
             }
             tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
             backoff_ms = (backoff_ms * 2).min(8_000);

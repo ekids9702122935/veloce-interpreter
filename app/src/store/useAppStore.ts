@@ -1,8 +1,9 @@
-import { t as tr } from '../i18n';
+import { t as tr, tEngine, reportLanguageName } from '../i18n';
 import { create } from 'zustand';
 import type {
   AudioDeviceInfo,
   EngineConfig,
+  MeetingPlan,
   MeetingReviewReport,
   RagSnippet,
   TranscriptEntry,
@@ -92,6 +93,8 @@ interface AppState {
   subtitleFontSize: 'normal' | 'large';
   subtitleShowOriginal: boolean;
   aiAssistEnabled: boolean;
+  activePlan: MeetingPlan | null;
+  activePlanDocNames: string[];
   toggleAiAssist: () => void;
 
   init: () => Promise<void>;
@@ -137,6 +140,45 @@ function sendWs(payload: Record<string, unknown>): void {
   if (wsInstance && wsInstance.readyState === WebSocket.OPEN) {
     wsInstance.send(JSON.stringify(payload));
   }
+}
+
+/** Plan details (agenda, JD / company info, participants...) sent to the AI as extra context. */
+function planContextSnippet(plan: MeetingPlan | null): RagSnippet | null {
+  if (!plan) return null;
+  const lines = [
+    `Type: ${plan.kind === 'interview' ? 'Job interview' : 'Meeting'}`,
+    `Title: ${plan.title}`,
+    plan.scheduled_at ? `Scheduled: ${new Date(plan.scheduled_at).toLocaleString()}` : '',
+    plan.participants.trim() ? `Participants: ${plan.participants.trim()}` : '',
+    plan.agenda.trim() ? `Agenda / goals:\n${plan.agenda.trim()}` : '',
+    plan.background.trim()
+      ? `${plan.kind === 'interview' ? 'Job description / company info' : 'Background'}:\n${plan.background.trim()}`
+      : '',
+    plan.notes.trim() ? `Notes:\n${plan.notes.trim()}` : '',
+  ].filter(Boolean);
+  return { document_name: 'Session plan', content: lines.join('\n'), score: 1 };
+}
+
+/** RAG snippets for a query, restricted to the plan's attached documents when it has any. */
+async function gatherContext(
+  query: string,
+  plan: MeetingPlan | null,
+  docNames: string[],
+): Promise<RagSnippet[]> {
+  let rag: RagSnippet[] = [];
+  try {
+    if (docNames.length > 0) {
+      const wide = await window.api.searchRag(query, 12);
+      const filtered = wide.filter((r) => docNames.includes(r.document_name));
+      rag = (filtered.length > 0 ? filtered : wide).slice(0, 4);
+    } else {
+      rag = await window.api.searchRag(query, 4);
+    }
+  } catch {
+    rag = [];
+  }
+  const planSnippet = planContextSnippet(plan);
+  return planSnippet ? [planSnippet, ...rag] : rag;
 }
 
 function loadOverlayOpacity(): number {
@@ -212,6 +254,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   subtitleFontSize: 'normal',
   subtitleShowOriginal: true,
   aiAssistEnabled: loadAiAssistEnabled(),
+  activePlan: null,
+  activePlanDocNames: [],
 
   init: async () => {
     if (initialized) return;
@@ -224,6 +268,34 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ config: updatedCfg });
       sendWs({ type: 'update_config', config: updatedCfg });
     });
+
+    // Home window started a session (optionally from a plan): load its context, then begin.
+    if (!window.location.hash.includes('dashboard')) {
+      window.api.onSessionBegin(async ({ planId, mode }) => {
+        const st = get();
+        if (st.engineState === 'running') return;
+        let plan: MeetingPlan | null = null;
+        let docNames: string[] = [];
+        if (planId) {
+          const plans = await window.api.listPlans();
+          plan = plans.find((p) => p.id === planId) ?? null;
+          if (plan && plan.doc_ids.length > 0) {
+            const docs = await window.api.listRagDocuments();
+            docNames = docs.filter((d) => plan!.doc_ids.includes(d.id)).map((d) => d.name);
+          }
+        }
+        set({ activePlan: plan, activePlanDocNames: docNames });
+        if (plan && get().config) {
+          await get().updateConfig({ copilot_mode: plan.kind });
+        }
+        if (mode === 'subtitle' && get().overlayMode === 'panel') {
+          await get().toggleOverlayMode();
+        } else if (mode === 'panel' && get().overlayMode === 'subtitle') {
+          await get().toggleOverlayMode();
+        }
+        await get().startSession();
+      });
+    }
 
     window.api.onOverlayModeChanged((mode) => {
       set({ overlayMode: mode });
@@ -286,7 +358,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               set({
                 engineState: msg.state as 'idle' | 'running' | 'error',
                 loopbackMode: String(msg.loopback_mode ?? 'ready'),
-                statusMessage: (msg.message as string | null) ?? null,
+                statusMessage: tEngine((msg.message as string | null) ?? null) || null,
               });
             } else if (kind === 'devices_list') {
               set({
@@ -384,7 +456,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               const rid = String(msg.request_id);
               const delta = String(msg.delta ?? '');
               const done = Boolean(msg.done);
-              const error = (msg.error as string | null) ?? null;
+              const error = tEngine((msg.error as string | null) ?? null) || null;
 
               if (rid.startsWith('sum_')) {
                 if (rid !== activeSummaryRequestId) return;
@@ -423,7 +495,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                 dubbingStatus: {
                   direction: String(msg.direction),
                   state: String(msg.state),
-                  text: (msg.text as string | undefined) ?? undefined,
+                  text: tEngine((msg.text as string | undefined) ?? undefined) || undefined,
                 },
               });
             } else if (kind === 'provider_test_result') {
@@ -433,7 +505,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                   ...prev.providerTests,
                   [provider]: {
                     ok: Boolean(msg.ok),
-                    message: String(msg.message ?? ''),
+                    message: tEngine(String(msg.message ?? '')),
                   },
                 },
               }));
@@ -443,7 +515,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               if (cb) {
                 cb({
                   report: msg.report as MeetingReviewReport | undefined,
-                  error: (msg.error as string | undefined) ?? undefined,
+                  error: tEngine((msg.error as string | undefined) ?? undefined) || undefined,
                 });
                 set((prev) => {
                   const next = { ...prev.pendingReviews };
@@ -491,7 +563,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (cfg) {
       sendWs({ type: 'update_config', config: cfg });
     }
-    const meeting = await window.api.createMeeting();
+    const plan = get().activePlan;
+    const meeting = await window.api.createMeeting(plan?.title);
+    if (plan) void window.api.markPlanStarted(plan.id, meeting.id);
     set({
       currentMeetingId: meeting.id,
       transcripts: [],
@@ -510,6 +584,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const mid = get().currentMeetingId;
     if (mid) {
       await window.api.endMeeting(mid);
+    }
+    // The overlay hands control back to the home window, which shows the finished record.
+    if (!window.location.hash.includes('dashboard')) {
+      set({ activePlan: null, activePlanDocNames: [] });
+      void window.api.endSessionToHome(mid ?? null);
     }
   },
 
@@ -553,12 +632,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       (lastRemote ? `${lastRemote.original} (${lastRemote.translated})` : undefined);
     const query = (opts.customQuestion ?? lastRemote?.original ?? '').trim();
 
-    let ragSnippets: RagSnippet[] = [];
-    try {
-      ragSnippets = await window.api.searchRag(query || 'experience project summary', 4);
-    } catch {
-      ragSnippets = [];
-    }
+    const ragSnippets = await gatherContext(
+      query || 'experience project summary',
+      get().activePlan,
+      get().activePlanDocNames,
+    );
 
     const requestId = `reply_${Date.now()}`;
     activeReplyRequestId = requestId;
@@ -615,7 +693,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       action: 'summary',
       stance: null,
       target_utterance: null,
-      rag_context: [],
+      rag_context: planContextSnippet(get().activePlan) ? [planContextSnippet(get().activePlan)!] : [],
       custom_question: null,
     });
   },
@@ -626,12 +704,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const cfg = get().config;
     const mode = cfg?.copilot_mode ?? 'interview';
 
-    let ragSnippets: RagSnippet[] = [];
-    try {
-      ragSnippets = await window.api.searchRag(trimmed, 4);
-    } catch {
-      ragSnippets = [];
-    }
+    const ragSnippets = await gatherContext(trimmed, get().activePlan, get().activePlanDocNames);
 
     const requestId = `ask_${Date.now()}`;
     const newItem: QaItem = {
@@ -706,6 +779,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         request_id: requestId,
         utterances,
         mode: get().config?.copilot_mode === 'meeting' ? 'meeting' : 'interview',
+        report_lang: reportLanguageName(),
       });
     });
   },

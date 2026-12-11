@@ -97,22 +97,27 @@ export class UsageStore {
 const DG_FORBIDDEN =
   '此 API Key 沒有讀取專案／帳務的權限（403）。請到 Deepgram Console → API Keys 另外建立一把角色為 Admin 或 Owner 的 Key，貼到上方 Deepgram API Key 欄位再查詢；若不想換 Key，也可以直接在 Deepgram Console 首頁查看餘額。語音辨識本身用現有 Key 不受影響。';
 
+/** Message the UI translates (zh-TW template as key); same format as the engine's `i18n_msg`. */
+function msg(template: string, params: string[] = []): string {
+  return `i18n:${JSON.stringify({ k: template, p: params })}`;
+}
+
 /** Deepgram is the one provider with a balance API: project lookup, then its balances. */
 export async function fetchDeepgramBalance(apiKey: string): Promise<string> {
-  if (!apiKey.trim()) throw new Error('尚未設定 Deepgram API Key');
+  if (!apiKey.trim()) throw new Error(msg('尚未設定 Deepgram API Key'));
   const headers = { Authorization: `Token ${apiKey.trim()}` };
   const pr = await fetch('https://api.deepgram.com/v1/projects', { headers });
-  if (pr.status === 401) throw new Error('Deepgram 拒絕此 API Key（401），請確認 Key 是否正確');
-  if (pr.status === 403) throw new Error(DG_FORBIDDEN);
-  if (!pr.ok) throw new Error(`Deepgram 回應 ${pr.status}`);
+  if (pr.status === 401) throw new Error(msg('Deepgram 拒絕此 API Key（401），請確認 Key 是否正確'));
+  if (pr.status === 403) throw new Error(msg(DG_FORBIDDEN));
+  if (!pr.ok) throw new Error(msg('Deepgram 回應 {0}', [String(pr.status)]));
   const pj = (await pr.json()) as { projects?: { project_id: string; name?: string }[] };
   const id = pj.projects?.[0]?.project_id;
-  if (!id) throw new Error('找不到 Deepgram 專案');
+  if (!id) throw new Error(msg('找不到 Deepgram 專案'));
   const br = await fetch(`https://api.deepgram.com/v1/projects/${encodeURIComponent(id)}/balances`, { headers });
-  if (br.status === 403) throw new Error(DG_FORBIDDEN);
-  if (!br.ok) throw new Error(`Deepgram 餘額查詢失敗 (${br.status})`);
+  if (br.status === 403) throw new Error(msg(DG_FORBIDDEN));
+  if (!br.ok) throw new Error(msg('Deepgram 餘額查詢失敗 ({0})', [String(br.status)]));
   const bj = (await br.json()) as { balances?: { amount: number; units: string }[] };
   const list = bj.balances ?? [];
-  if (list.length === 0) return '沒有餘額資料（可能是隨用隨付帳戶）';
+  if (list.length === 0) return msg('沒有餘額資料（可能是隨用隨付帳戶）');
   return list.map((b) => `${Number(b.amount).toFixed(2)} ${b.units}`).join('、');
 }
