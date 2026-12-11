@@ -30,13 +30,19 @@ const PREROLL_RING_MAX_BYTES: usize = 192_000;
 /// Overlap 1.25s (40,000 bytes) on hot-swaps so any sentence started during TurnComplete's 600ms server VAD window is replayed from its leading silence!
 const HOTSWAP_OVERLAP_BYTES: usize = 40_000;
 /// Pre-warm a fresh standby WebSocket at 38s (or 6 completed turns) and only swap during genuine local VAD silence (`!in_vad`) so active sentences are never clipped.
-const PREWARM_AFTER_SECS: u64 = 540;
+const PREWARM_AFTER_SECS: u64 = 28;
 /// Sockets are only rotated rarely (every swap risks garbled words at the seam): the sliding-window context
 /// compression keeps one socket healthy, and GoAway / stutter / stall detection still force a swap when needed.
-const FORCE_ROTATE_AFTER_SECS: u64 = 600;
+const FORCE_ROTATE_AFTER_SECS: u64 = 44;
+/// Live testing showed the native-audio ASR degrades into one-word garbage after ~50s on one socket, so sockets
+/// are rotated at a natural pause (SWAP_QUIET_MS) before then, with a hard ceiling at FORCE_ROTATE_AFTER_SECS.
+/// The retired socket keeps draining its not-yet-transcribed audio for DRAIN_MS so nothing in flight is lost.
+const DRAIN_MS: u128 = 2_500;
+const QUIET_SWAP_OVERLAP_BYTES: usize = 8_000;
+const FORCE_SWAP_OVERLAP_BYTES: usize = 24_000;
 /// Swap sockets in a pause only after the speaker has been quiet this long, so the old socket's
 /// not-yet-transcribed audio is never thrown away by a mid-sentence breath.
-const SWAP_QUIET_MS: u128 = 1_500;
+const SWAP_QUIET_MS: u128 = 400;
 const STALL_WATCHDOG_MS: u128 = 4_000;
 /// On a stall recovery, replay everything the dead socket never answered (the whole stall window plus margin),
 /// otherwise the first seconds of the stalled speech are lost for good.
@@ -430,6 +436,7 @@ fn replay_preroll_tail(ring: &VecDeque<u8>, tail_bytes: usize, tx: &mpsc::Sender
     }
 }
 
+#[allow(unused_assignments, unused_variables)]
 pub async fn spawn_gemini_live_stream(
     api_key: String,
     preferred_model: String,
@@ -508,6 +515,7 @@ pub async fn spawn_gemini_live_stream(
         let mut audio_since_fill = false;
         let mut synthetic_silence_ms: u64 = 0;
         let mut quiet_since: Option<Instant> = Some(Instant::now());
+        let mut draining: Option<(LiveSocketSession, Instant)> = None;
 
         loop {
             if stop_flag.load(Ordering::Relaxed) {
@@ -535,6 +543,43 @@ pub async fn spawn_gemini_live_stream(
             }
 
             tokio::select! {
+                drained = async {
+                    match draining.as_mut() {
+                        Some((sock, _)) => sock.events_rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    match drained {
+                        Some(LiveSocketEvent::Msg(GeminiLiveMsg::InterimTranscript(text))) => {
+                            if !is_asr_stutter_gibberish(&text) {
+                                let _ = out_tx.send(StreamingAsrEvent {
+                                    text,
+                                    is_delta: false,
+                                    is_final: false,
+                                    speech_final: false,
+                                    speaker_label: None,
+                                });
+                            }
+                        }
+                        Some(LiveSocketEvent::Msg(GeminiLiveMsg::InputTranscriptChunk { text, finished })) => {
+                            if !is_asr_stutter_gibberish(&text) {
+                                let _ = out_tx.send(StreamingAsrEvent {
+                                    text,
+                                    is_delta: true,
+                                    is_final: finished,
+                                    speech_final: finished,
+                                    speaker_label: None,
+                                });
+                            }
+                        }
+                        Some(LiveSocketEvent::Msg(_)) => {}
+                        Some(LiveSocketEvent::Closed) | None => {
+                            if let Some((old, _)) = draining.take() {
+                                old.shutdown();
+                            }
+                        }
+                    }
+                }
                 maybe_pcm = pcm_rx.recv() => {
                     match maybe_pcm {
                         Some(chunk) => {
@@ -654,9 +699,9 @@ pub async fn spawn_gemini_live_stream(
                                     {
                                         if let Some(sb) = standby_ready.take() {
                                             tracing::info!("Hot-swapping Gemini Live session cleanly during post-turn silence");
-                                            replay_preroll_tail(&preroll_ring, HOTSWAP_OVERLAP_BYTES, &sb.audio_tx);
+                                            replay_preroll_tail(&preroll_ring, QUIET_SWAP_OVERLAP_BYTES, &sb.audio_tx);
                                             let old = std::mem::replace(&mut active_sock, sb);
-                                            old.shutdown();
+                                            if let Some((prev, _)) = draining.replace((old, Instant::now())) { prev.shutdown(); }
                                             last_transcript_ended_sentence = false;
                                         }
                                     }
@@ -707,6 +752,15 @@ pub async fn spawn_gemini_live_stream(
                         muted_since = None;
                     }
 
+                    if draining
+                        .as_ref()
+                        .map(|(_, t)| t.elapsed().as_millis() >= DRAIN_MS)
+                        .unwrap_or(false)
+                    {
+                        if let Some((old, _)) = draining.take() {
+                            old.shutdown();
+                        }
+                    }
                     let age_secs = active_sock.connected_at.elapsed().as_secs();
                     let in_vad = vad_active.load(Ordering::Relaxed);
                     if in_vad {
@@ -731,13 +785,16 @@ pub async fn spawn_gemini_live_stream(
 
                     // 2. Promote pre-warmed standby ONLY during quiet pause (`!in_vad`), or at hard ceiling (55s) with full 1.25s overlap replay
                     if standby_ready.is_some()
-                        && (quiet_long_enough || (last_transcript_ended_sentence && !in_vad && age_secs >= PREWARM_AFTER_SECS + 30) || age_secs >= FORCE_ROTATE_AFTER_SECS)
+                        && (quiet_long_enough || age_secs >= FORCE_ROTATE_AFTER_SECS)
                     {
                         if let Some(sb) = standby_ready.take() {
                             tracing::info!("Hot-swapping Gemini Live session (age={}s, turns={})", age_secs, active_sock.turn_count);
-                            replay_preroll_tail(&preroll_ring, HOTSWAP_OVERLAP_BYTES, &sb.audio_tx);
+                            let overlap = if quiet_long_enough { QUIET_SWAP_OVERLAP_BYTES } else { FORCE_SWAP_OVERLAP_BYTES };
+                            replay_preroll_tail(&preroll_ring, overlap, &sb.audio_tx);
                             let old = std::mem::replace(&mut active_sock, sb);
-                            old.shutdown();
+                            if let Some((prev, _)) = draining.replace((old, Instant::now())) {
+                                prev.shutdown();
+                            }
                             speech_unanswered_since = None;
                             last_transcript_ended_sentence = false;
                         }
@@ -772,6 +829,9 @@ pub async fn spawn_gemini_live_stream(
 
         if let Some(sb) = standby_ready.take() {
             sb.shutdown();
+        }
+        if let Some((old, _)) = draining.take() {
+            old.shutdown();
         }
         if let Some(t) = standby_task.take() {
             t.abort();
