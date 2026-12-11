@@ -138,6 +138,16 @@ function sendWs(payload: Record<string, unknown>): void {
   }
 }
 
+function loadOverlayOpacity(): number {
+  try {
+    const v = Number(localStorage.getItem('veloce.overlayOpacity'));
+    if (v >= 0.5 && v <= 1) return v;
+  } catch {
+    /* ignore */
+  }
+  return 0.94;
+}
+
 function loadAiAssistEnabled(): boolean {
   try {
     return localStorage.getItem('veloce.aiAssistEnabled') !== '0';
@@ -196,7 +206,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   pttActive: false,
   clickThrough: false,
   stealthEnabled: false,
-  overlayOpacity: 0.94,
+  overlayOpacity: loadOverlayOpacity(),
   overlayMode: 'panel',
   subtitleFontSize: 'normal',
   subtitleShowOriginal: true,
@@ -697,6 +707,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setOverlayOpacity: async (opacity) => {
+    try {
+      localStorage.setItem('veloce.overlayOpacity', String(opacity));
+    } catch {
+      /* ignore */
+    }
     set({ overlayOpacity: opacity });
     await window.api.setOverlayOpacity(opacity);
   },

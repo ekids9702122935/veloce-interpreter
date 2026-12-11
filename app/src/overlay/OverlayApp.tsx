@@ -293,6 +293,11 @@ export const OverlayApp: React.FC = () => {
           : 'AI 面板 · 重點 / 提問';
 
   useEffect(() => {
+    void setOverlayOpacity(overlayOpacity);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     void window.api.setOverlayPanelOpen(sidebarOpen, 330);
   }, [sidebarOpen]);
 
@@ -337,7 +342,6 @@ export const OverlayApp: React.FC = () => {
     return (
       <div
         className="flex h-screen w-screen flex-col justify-end bg-transparent px-4 pb-2 select-none"
-        style={{ opacity: overlayOpacity }}
       >
         {/* Hover-revealed Floating Mini Control Bar */}
         <div className="app-drag mb-2 flex items-center justify-center">
@@ -522,7 +526,6 @@ export const OverlayApp: React.FC = () => {
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0f0f12] text-zinc-100 shadow-2xl backdrop-blur-xl"
-      style={{ opacity: overlayOpacity }}
     >
       {/* Title bar: large drag area + window controls */}
       <div className="app-drag flex h-8 shrink-0 cursor-move items-center gap-2 border-b border-white/10 bg-[#202026]/95 pl-3 pr-1.5">
@@ -531,6 +534,16 @@ export const OverlayApp: React.FC = () => {
           Veloce · 拖曳此處移動視窗
         </span>
         <div className="app-no-drag flex shrink-0 items-center gap-0.5">
+          <input
+            type="range"
+            min={0.5}
+            max={1}
+            step={0.02}
+            value={overlayOpacity}
+            onChange={(e) => void setOverlayOpacity(Number(e.target.value))}
+            className="mr-1 h-1 w-14 shrink-0 cursor-pointer accent-amber-400"
+            title={`視窗透明度 ${Math.round(overlayOpacity * 100)}%`}
+          />
           <button
             onClick={toggleSubtitleShowOriginal}
             className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-medium hover:bg-white/10 ${
@@ -878,7 +891,7 @@ export const OverlayApp: React.FC = () => {
                   透明度
                   <input
                     type="range"
-                    min={0.6}
+                    min={0.5}
                     max={1}
                     step={0.05}
                     value={overlayOpacity}
