@@ -4,7 +4,7 @@ export interface EngineConfig {
   user_lang: string;
   outgoing_target_lang: string;
 
-  asr_provider: 'gemini_live' | 'gemini' | 'deepgram' | 'openai';
+  asr_provider: 'gemini_live' | 'gemini' | 'deepgram' | 'assemblyai' | 'openai';
   llm_provider: 'gemini' | 'openai' | 'groq' | 'ollama';
   tts_provider: 'gemini' | 'cartesia' | 'openai';
 
@@ -15,6 +15,7 @@ export interface EngineConfig {
   gemini_voice: string;
 
   deepgram_api_key: string;
+  assemblyai_api_key: string;
 
   openai_api_key: string;
   openai_base_url: string;
@@ -123,6 +124,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   gemini_tts_model: 'gemini-2.5-flash-preview-tts',
   gemini_voice: 'Kore',
   deepgram_api_key: '',
+  assemblyai_api_key: '',
   openai_api_key: '',
   openai_base_url: 'https://api.openai.com/v1',
   openai_model: 'gpt-4o-mini',

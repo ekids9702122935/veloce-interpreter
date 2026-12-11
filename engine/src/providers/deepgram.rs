@@ -215,7 +215,7 @@ pub fn parse_deepgram_message(raw: &str) -> Option<DeepgramTranscript> {
 }
 
 /// Percent-encodes a query-string value (RFC 3986 unreserved characters pass through).
-fn url_encode(value: &str) -> String {
+pub fn url_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len() * 3);
     for b in value.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {

@@ -8,7 +8,7 @@ pub struct EngineConfig {
     pub user_lang: String,
     pub outgoing_target_lang: String,
 
-    pub asr_provider: String, // "gemini_live" | "gemini" | "deepgram" | "openai"
+    pub asr_provider: String, // "gemini_live" | "gemini" | "deepgram" | "assemblyai" | "openai"
     pub llm_provider: String, // "gemini" | "openai" | "groq" | "ollama"
     pub tts_provider: String, // "gemini" | "cartesia" | "openai"
 
@@ -20,6 +20,8 @@ pub struct EngineConfig {
     pub gemini_voice: String,
 
     pub deepgram_api_key: String,
+    #[serde(default)]
+    pub assemblyai_api_key: String,
 
     pub openai_api_key: String,
     pub openai_base_url: String,
@@ -94,6 +96,7 @@ impl EngineConfig {
             gemini_tts_model: "gemini-2.5-flash-preview-tts".into(),
             gemini_voice: "Kore".into(),
             deepgram_api_key: String::new(),
+            assemblyai_api_key: String::new(),
             openai_api_key: String::new(),
             openai_base_url: "https://api.openai.com/v1".into(),
             openai_model: "gpt-4o-mini".into(),

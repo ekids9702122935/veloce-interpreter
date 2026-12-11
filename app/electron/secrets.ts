@@ -5,6 +5,7 @@ import path from 'node:path';
 export interface SecretKeys {
   gemini_api_key: string;
   deepgram_api_key: string;
+  assemblyai_api_key: string;
   openai_api_key: string;
   groq_api_key: string;
   cartesia_api_key: string;
@@ -13,6 +14,7 @@ export interface SecretKeys {
 const EMPTY_SECRETS: SecretKeys = {
   gemini_api_key: '',
   deepgram_api_key: '',
+  assemblyai_api_key: '',
   openai_api_key: '',
   groq_api_key: '',
   cartesia_api_key: '',

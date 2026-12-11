@@ -23,6 +23,7 @@ use crate::audio::{
 };
 use crate::protocol::{EngineConfig, EngineEvent, TranscriptEntry};
 use crate::providers::{
+    assemblyai::spawn_assemblyai_stream,
     deepgram::{spawn_deepgram_stream, DeepgramTranscript},
     detect_utterance_intent, apply_glossary_aliases, extract_glossary_terms, merge_glossaries, parse_glossary,
     gemini_live::{is_asr_stutter_gibberish, spawn_gemini_live_stream},
@@ -429,13 +430,86 @@ pub fn start_session(
 
     let use_deepgram =
         cfg.asr_provider == "deepgram" && !cfg.deepgram_api_key.trim().is_empty();
+    let use_assemblyai =
+        cfg.asr_provider == "assemblyai" && !cfg.assemblyai_api_key.trim().is_empty();
     let use_gemini_live =
         cfg.asr_provider == "gemini_live" && !cfg.gemini_api_key.trim().is_empty();
 
     let mut stream_remote_tx_opt: Option<mpsc::Sender<Vec<u8>>> = None;
     let mut stream_user_tx_opt: Option<mpsc::Sender<Vec<u8>>> = None;
 
-    if use_deepgram {
+    if use_assemblyai {
+        if loopback.is_some() {
+            let (r_tx, r_rx) = mpsc::channel::<Vec<u8>>(96);
+            let (out_tx, out_rx) = mpsc::unbounded_channel::<StreamingAsrEvent>();
+            stream_remote_tx_opt = Some(r_tx);
+
+            let key = cfg.assemblyai_api_key.clone();
+            let glossary = cfg.user_glossary.clone();
+            let diarize = cfg.multi_speaker_enabled;
+            let events_c = events_tx.clone();
+            let lb_mode = loopback_mode.clone();
+            tokio::spawn(async move {
+                if let Err(e) = spawn_assemblyai_stream(key, glossary, diarize, r_rx, out_tx).await {
+                    tracing::warn!("AssemblyAI stream (remote) ended: {e}");
+                    let _ = events_c.send(EngineEvent::EngineStatus {
+                        state: "running".into(),
+                        loopback_mode: lb_mode,
+                        message: Some(format!("AssemblyAI 連線失敗：{e}")),
+                    });
+                }
+            });
+            spawn_streaming_asr_track(
+                "remote",
+                "assemblyai",
+                out_rx,
+                remote_pitch_hz.clone(),
+                remote_voice_sig.clone(),
+                remote_voice_seq.clone(),
+                remote_vad.clone(),
+                cfg_lock.clone(),
+                history_lock.clone(),
+                live_ctx_lock.clone(),
+                http.clone(),
+                events_tx.clone(),
+                headphone_player.clone(),
+                virtual_mic.clone(),
+                ptt_active.clone(),
+                stop_flag.clone(),
+            );
+        }
+        if mic.is_some() {
+            let (u_tx, u_rx) = mpsc::channel::<Vec<u8>>(96);
+            let (out_tx, out_rx) = mpsc::unbounded_channel::<StreamingAsrEvent>();
+            stream_user_tx_opt = Some(u_tx);
+
+            let key = cfg.assemblyai_api_key.clone();
+            let glossary = cfg.user_glossary.clone();
+            tokio::spawn(async move {
+                if let Err(e) = spawn_assemblyai_stream(key, glossary, false, u_rx, out_tx).await {
+                    tracing::warn!("AssemblyAI stream (user) ended: {e}");
+                }
+            });
+            spawn_streaming_asr_track(
+                "user",
+                "assemblyai",
+                out_rx,
+                user_pitch_hz.clone(),
+                user_voice_sig.clone(),
+                user_voice_seq.clone(),
+                user_vad.clone(),
+                cfg_lock.clone(),
+                history_lock.clone(),
+                live_ctx_lock.clone(),
+                http.clone(),
+                events_tx.clone(),
+                headphone_player.clone(),
+                virtual_mic.clone(),
+                ptt_active.clone(),
+                stop_flag.clone(),
+            );
+        }
+    } else if use_deepgram {
         if loopback.is_some() {
             let (r_tx, r_rx) = mpsc::channel::<Vec<u8>>(96);
             let (dg_tx, mut dg_rx) = mpsc::unbounded_channel::<DeepgramTranscript>();
@@ -968,6 +1042,8 @@ fn spawn_segment_speaker_worker(
                 let current_cfg = cfg_lock.read().await.clone();
                 let handled_by_stream = (current_cfg.asr_provider == "deepgram"
                     && !current_cfg.deepgram_api_key.trim().is_empty())
+                    || (current_cfg.asr_provider == "assemblyai"
+                        && !current_cfg.assemblyai_api_key.trim().is_empty())
                     || (current_cfg.asr_provider == "gemini_live"
                         && !current_cfg.gemini_api_key.trim().is_empty()
                         && !fb.load(Ordering::Relaxed));
@@ -1334,6 +1410,8 @@ fn spawn_segment_speaker_worker(
                     let current_cfg = cfg_lock.read().await.clone();
                     let handled_by_stream = (current_cfg.asr_provider == "deepgram"
                         && !current_cfg.deepgram_api_key.trim().is_empty())
+                        || (current_cfg.asr_provider == "assemblyai"
+                            && !current_cfg.assemblyai_api_key.trim().is_empty())
                         || (current_cfg.asr_provider == "gemini_live"
                             && !current_cfg.gemini_api_key.trim().is_empty()
                             && !live_fallback.load(Ordering::Relaxed));
@@ -2052,7 +2130,7 @@ fn spawn_streaming_asr_track(
         // Deepgram sends whole words per message, so interim text must be joined with a space;
         // Gemini Live streams sub-word deltas where that would split words.
         let compose = move |committed: &str, interim: &str| -> String {
-            if provider_kind == "deepgram" {
+            if provider_kind == "deepgram" || provider_kind == "assemblyai" {
                 if interim.is_empty() {
                     return committed.trim().to_string();
                 }
@@ -2160,7 +2238,9 @@ fn spawn_streaming_asr_track(
                         let _ = in_vad_now;
                         // Deepgram turns its interim guess into a FINAL result a moment later; finalizing the
                         // interim text early would show the same sentence twice (once from the guess, once from the final).
-                        let required_silence_ms = if provider_kind == "deepgram" && !speculative_interim.is_empty() {
+                        let required_silence_ms = if (provider_kind == "deepgram" || provider_kind == "assemblyai")
+                            && !speculative_interim.is_empty()
+                        {
                             required_silence_ms.max(2_500)
                         } else {
                             required_silence_ms

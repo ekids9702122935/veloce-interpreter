@@ -4,7 +4,7 @@ export interface EngineConfig {
   user_lang: string;
   outgoing_target_lang: string;
 
-  asr_provider: 'gemini_live' | 'gemini' | 'deepgram' | 'openai';
+  asr_provider: 'gemini_live' | 'gemini' | 'deepgram' | 'assemblyai' | 'openai';
   llm_provider: 'gemini' | 'openai' | 'groq' | 'ollama';
   tts_provider: 'gemini' | 'cartesia' | 'openai';
 
@@ -15,6 +15,7 @@ export interface EngineConfig {
   gemini_voice: string;
 
   deepgram_api_key: string;
+  assemblyai_api_key: string;
 
   openai_api_key: string;
   openai_base_url: string;

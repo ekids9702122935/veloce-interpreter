@@ -55,6 +55,7 @@ function loadMergedConfig(): EngineConfig {
     ...nonSecret,
     gemini_api_key: secrets.gemini_api_key,
     deepgram_api_key: secrets.deepgram_api_key,
+    assemblyai_api_key: secrets.assemblyai_api_key,
     openai_api_key: secrets.openai_api_key,
     groq_api_key: secrets.groq_api_key,
     cartesia_api_key: secrets.cartesia_api_key,
@@ -64,7 +65,8 @@ function loadMergedConfig(): EngineConfig {
 function saveSplitConfig(cfg: EngineConfig): EngineConfig {
   secretsStore.save({
     gemini_api_key: cfg.gemini_api_key,
-    deepgram_api_key: cfg.gemini_api_key ? cfg.deepgram_api_key : cfg.deepgram_api_key,
+    deepgram_api_key: cfg.deepgram_api_key,
+    assemblyai_api_key: cfg.assemblyai_api_key,
     openai_api_key: cfg.openai_api_key,
     groq_api_key: cfg.groq_api_key,
     cartesia_api_key: cfg.cartesia_api_key,
@@ -73,6 +75,7 @@ function saveSplitConfig(cfg: EngineConfig): EngineConfig {
   const nonSecret: Record<string, unknown> = { ...cfg, _v2_flash_migrated: true };
   delete nonSecret.gemini_api_key;
   delete nonSecret.deepgram_api_key;
+  delete nonSecret.assemblyai_api_key;
   delete nonSecret.openai_api_key;
   delete nonSecret.groq_api_key;
   delete nonSecret.cartesia_api_key;
@@ -422,7 +425,7 @@ app.whenReady().then(async () => {
 
   overlayWin = createOverlayWindow();
   // Open Dashboard on initial launch if no API key configured yet so user can paste Gemini key immediately
-  if (!currentConfig.gemini_api_key && !currentConfig.deepgram_api_key && !currentConfig.openai_api_key) {
+  if (!currentConfig.gemini_api_key && !currentConfig.deepgram_api_key && !currentConfig.assemblyai_api_key && !currentConfig.openai_api_key) {
     createDashboardWindow();
   }
 });

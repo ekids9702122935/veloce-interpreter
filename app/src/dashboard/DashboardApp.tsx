@@ -376,6 +376,7 @@ export const DashboardApp: React.FC = () => {
                           | 'gemini_live'
                           | 'gemini'
                           | 'deepgram'
+                          | 'assemblyai'
                           | 'openai',
                       })
                     }
@@ -386,6 +387,7 @@ export const DashboardApp: React.FC = () => {
                     </option>
                     <option value="gemini">Gemini Multimodal (分段 SSE 模式)</option>
                     <option value="deepgram">Deepgram Nova-3 WebSocket (極低延遲)</option>
+                    <option value="assemblyai">AssemblyAI Streaming (即時串流)</option>
                     <option value="openai">OpenAI Whisper API</option>
                   </select>
                 </div>
@@ -530,6 +532,38 @@ export const DashboardApp: React.FC = () => {
                   }`}
                 >
                   {providerTests.deepgram.message}
+                </p>
+              )}
+
+              {/* AssemblyAI */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
+                <div className="md:col-span-3">
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    AssemblyAI API Key (Streaming ASR)
+                  </label>
+                  <input
+                    type="password"
+                    value={config.assemblyai_api_key}
+                    onChange={(e) =>
+                      void handleSavePatch({ assemblyai_api_key: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <button
+                  onClick={() => testProvider('assemblyai')}
+                  className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
+                >
+                  測試 AssemblyAI
+                </button>
+              </div>
+              {providerTests.assemblyai && (
+                <p
+                  className={`text-xs ${
+                    providerTests.assemblyai.ok ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
+                >
+                  {providerTests.assemblyai.message}
                 </p>
               )}
 

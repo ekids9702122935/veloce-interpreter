@@ -1,4 +1,5 @@
 pub mod cartesia;
+pub mod assemblyai;
 pub mod deepgram;
 pub mod gemini;
 pub mod gemini_live;
@@ -507,6 +508,7 @@ pub async fn test_provider(
     let res = match provider {
         "gemini" => gemini::test_connection(http, &cfg.gemini_api_key, &cfg.gemini_model).await,
         "deepgram" => deepgram::test_connection(http, &cfg.deepgram_api_key).await,
+        "assemblyai" => assemblyai::test_connection(http, &cfg.assemblyai_api_key).await,
         "openai" => {
             openai_compat::test_connection(http, &cfg.openai_base_url, &cfg.openai_api_key).await
         }
