@@ -127,17 +127,20 @@ function createOverlayWindow(): BrowserWindow {
   return win;
 }
 
-// The overlay sits at the 'screen-saver' level; lift the settings window above it
-// briefly so it is never hidden behind the always-on-top overlay.
+// The overlay is always-on-top at the 'screen-saver' level, and Windows ignores relative
+// levels, so a second topmost window can end up behind it. While settings is open we drop
+// the overlay out of the topmost band and keep settings topmost instead.
+function restoreOverlayTop(): void {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.setAlwaysOnTop(true, 'screen-saver');
+}
+
 function raiseDashboard(win: BrowserWindow): void {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.setAlwaysOnTop(false);
   if (win.isMinimized()) win.restore();
   win.show();
-  win.setAlwaysOnTop(true, 'screen-saver', 1);
+  win.setAlwaysOnTop(true, 'screen-saver');
   win.moveTop();
   win.focus();
-  setTimeout(() => {
-    if (!win.isDestroyed()) win.setAlwaysOnTop(false);
-  }, 400);
 }
 
 function createDashboardWindow(): BrowserWindow {
@@ -160,7 +163,12 @@ function createDashboardWindow(): BrowserWindow {
   });
   win.setMenuBarVisibility(false);
   win.loadURL(getWindowUrl('dashboard'));
+  win.on('minimize', () => {
+    win.setAlwaysOnTop(false);
+    restoreOverlayTop();
+  });
   win.on('closed', () => {
+    restoreOverlayTop();
     dashboardWin = null;
   });
   win.once('ready-to-show', () => raiseDashboard(win));
