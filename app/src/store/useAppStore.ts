@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { create } from 'zustand';
 import type {
   AudioDeviceInfo,
@@ -695,7 +696,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               await window.api.saveMeetingReview(meetingId, res.report);
               resolve(res.report);
             } else {
-              reject(new Error(res.error || '生成復盤報告失敗'));
+              reject(new Error(res.error || tr('生成復盤報告失敗')));
             }
           },
         },

@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { DashboardApp } from './dashboard/DashboardApp';
 import { OverlayApp } from './overlay/OverlayApp';
 import { useAppStore } from './store/useAppStore';
+import { useLang } from './i18n';
 
 export const App: React.FC = () => {
+  const lang = useLang();
   const init = useAppStore((s) => s.init);
   const [route, setRoute] = useState(() => window.location.hash || '#/overlay');
 
@@ -15,7 +17,7 @@ export const App: React.FC = () => {
   }, [init]);
 
   if (route.includes('dashboard')) {
-    return <DashboardApp />;
+    return <DashboardApp key={lang} />;
   }
-  return <OverlayApp />;
+  return <OverlayApp key={lang} />;
 };

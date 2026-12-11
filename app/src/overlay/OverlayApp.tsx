@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { type ReplyStance, useAppStore } from '../store/useAppStore';
 import { getSpeakerStyle } from '../types';
+import { t as tr } from '../i18n';
 
 interface ParsedReplyHint {
   points: string[];
@@ -250,9 +251,9 @@ export const OverlayApp: React.FC = () => {
   const isRunning = engineState === 'running';
 
   const aiTabs = [
-    ...(aiAssistEnabled || replyText ? [{ id: 'live' as const, label: '回應' }] : []),
-    { id: 'summary' as const, label: '重點' },
-    { id: 'ask' as const, label: '提問' },
+    ...(aiAssistEnabled || replyText ? [{ id: 'live' as const, label: tr('回應') }] : []),
+    { id: 'summary' as const, label: tr('重點') },
+    { id: 'ask' as const, label: tr('提問') },
   ];
   const aiTab = aiTabs.some((t) => t.id === activeOverlayTab) ? activeOverlayTab : aiTabs[0].id;
 
@@ -285,14 +286,14 @@ export const OverlayApp: React.FC = () => {
     .find((t) => t.is_final !== false && (t.translated || t.original))?.id;
 
   const stripText = replyStreaming
-    ? 'AI 正在生成回應建議...'
+    ? tr('AI 正在生成回應建議...')
     : replyUnseen
-      ? '有新的回應建議，點此查看'
+      ? tr('有新的回應建議，點此查看')
       : aiAssistEnabled && detectedPromptEntry
-        ? '偵測到 1 個問題，點此查看並生成回應'
+        ? tr('偵測到 1 個問題，點此查看並生成回應')
         : aiAssistEnabled
-          ? 'AI 面板 · 回應 / 重點 / 提問'
-          : 'AI 面板 · 重點 / 提問';
+          ? tr('AI 面板 · 回應 / 重點 / 提問')
+          : tr('AI 面板 · 重點 / 提問');
 
   useEffect(() => {
     void setOverlayOpacity(overlayOpacity);
@@ -364,7 +365,7 @@ export const OverlayApp: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
               >
                 <Play className="h-3 w-3" />
-                開始
+                {tr('開始')}
               </button>
             ) : (
               <button
@@ -372,7 +373,7 @@ export const OverlayApp: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 font-semibold text-white hover:bg-rose-500"
               >
                 <Square className="h-3 w-3" />
-                結束
+                {tr('結束')}
               </button>
             )}
             <button
@@ -387,9 +388,9 @@ export const OverlayApp: React.FC = () => {
                   ? 'bg-emerald-500/20 text-emerald-200'
                   : 'text-slate-500 line-through'
               }`}
-              title="系統聲音輸入"
+              title={tr('系統聲音輸入')}
             >
-              系統音
+              {tr('系統音')}
             </button>
             <button
               onClick={() =>
@@ -403,52 +404,52 @@ export const OverlayApp: React.FC = () => {
                   ? 'bg-sky-500/20 text-sky-200'
                   : 'text-rose-300'
               }`}
-              title="麥克風輸入"
+              title={tr('麥克風輸入')}
             >
-              {config?.capture_mic_enabled !== false ? '麥克風' : '靜音'}
+              {config?.capture_mic_enabled !== false ? tr('麥克風') : tr('靜音')}
             </button>
             <button
               onClick={toggleSubtitleShowOriginal}
               className="rounded-full bg-white/10 px-2 py-0.5 hover:bg-white/20"
-              title="切換雙語顯示或純翻譯字幕"
+              title={tr('切換雙語顯示或純翻譯字幕')}
             >
-              {subtitleShowOriginal ? '雙語' : '純譯文'}
+              {subtitleShowOriginal ? tr('雙語') : tr('純譯文')}
             </button>
             <button
               onClick={toggleSubtitleFontSize}
               className="rounded-full bg-white/10 px-2 py-0.5 hover:bg-white/20"
-              title="切換字幕字體大小"
+              title={tr('切換字幕字體大小')}
             >
-              {subtitleFontSize === 'large' ? '大字' : '標準'}
+              {subtitleFontSize === 'large' ? tr('大字') : tr('標準')}
             </button>
             <button
               onClick={() => void toggleClickThrough()}
               className={`rounded-full p-1 hover:bg-white/15 ${
                 clickThrough ? 'text-amber-300' : 'text-slate-300'
               }`}
-              title="滑鼠穿透鎖定 (Ctrl+Shift+P)"
+              title={tr('滑鼠穿透鎖定 (Ctrl+Shift+P)')}
             >
               {clickThrough ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
             </button>
             <button
               onClick={() => void window.api.openDashboard()}
               className="rounded-full p-1 text-slate-300 hover:bg-white/15"
-              title="開啟主控台"
+              title={tr('開啟主控台')}
             >
               <Settings className="h-3 w-3" />
             </button>
             <button
               onClick={() => void toggleOverlayMode()}
               className="inline-flex items-center gap-1 rounded-full bg-indigo-500/30 px-2.5 py-0.5 font-semibold text-indigo-100 hover:bg-indigo-500/50"
-              title="切回完整懸浮面板 (Ctrl+Shift+S)"
+              title={tr('切回完整懸浮面板 (Ctrl+Shift+S)')}
             >
               <PanelRight className="h-3 w-3" />
-              完整面板
+              {tr('完整面板')}
             </button>
             <button
               onClick={() => void window.api.quitApp()}
               className="rounded-full p-1 text-slate-300 hover:bg-rose-500/30 hover:text-rose-200"
-              title="關閉 Veloce"
+              title={tr('關閉 Veloce')}
             >
               <X className="h-3 w-3" />
             </button>
@@ -460,8 +461,8 @@ export const OverlayApp: React.FC = () => {
           {visibleLines.length === 0 ? (
             <div className="text-center text-sm text-slate-400">
               {isRunning
-                ? '電影字幕模式待機中，講話後將即時顯示於螢幕下方...'
-                : '點擊上方「開始」即可啟動螢幕下方即時雙語字幕 (Ctrl+Shift+S 可切回完整面板)'}
+                ? tr('電影字幕模式待機中，講話後將即時顯示於螢幕下方...')
+                : tr('點擊上方「開始」即可啟動螢幕下方即時雙語字幕 (Ctrl+Shift+S 可切回完整面板)')}
             </div>
           ) : (
             <div className="space-y-1.5 text-center">
@@ -491,7 +492,7 @@ export const OverlayApp: React.FC = () => {
                       </span>
                       {t.is_final === false && !t.translated && t.original && (
                         <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
-                          翻譯中...
+                          {tr('翻譯中...')}
                         </span>
                       )}
                       {t.is_final === false && (
@@ -520,10 +521,10 @@ export const OverlayApp: React.FC = () => {
     latestRemoteTranslated?.translated ||
     latestRemoteTranslated?.original ||
     (isRunning
-      ? `即時翻譯監聽中 (${loopbackMode === 'process_loopback' ? '防回音' : '標準'})`
+      ? tr('即時翻譯監聽中 ({0})', [loopbackMode === 'process_loopback' ? '防回音' : '標準'])
       : wsConnected
-        ? '待機中 · 按左上 ▶ 開始會議翻譯'
-        : 'Rust 音訊引擎連線中...');
+        ? tr('待機中 · 按左上 ▶ 開始會議翻譯')
+        : tr('Rust 音訊引擎連線中...'));
 
   return (
     <div
@@ -545,31 +546,31 @@ export const OverlayApp: React.FC = () => {
             value={overlayOpacity}
             onChange={(e) => void setOverlayOpacity(Number(e.target.value))}
             className="mr-1 h-1 w-14 shrink-0 cursor-pointer accent-amber-400"
-            title={`視窗透明度 ${Math.round(overlayOpacity * 100)}%`}
+            title={tr('視窗透明度 {0}%', [Math.round(overlayOpacity * 100)])}
           />
           <button
             onClick={toggleSubtitleShowOriginal}
             className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-medium hover:bg-white/10 ${
               subtitleShowOriginal ? 'text-zinc-200' : 'text-zinc-500'
             }`}
-            title="顯示／隱藏英文原文"
+            title={tr('顯示／隱藏英文原文')}
           >
-            原文
+            {tr('原文')}
           </button>
           <button
             onClick={() => void toggleOverlayMode()}
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25"
-            title="切換螢幕下方電影字幕模式 (Ctrl+Shift+S)"
+            title={tr('切換螢幕下方電影字幕模式 (Ctrl+Shift+S)')}
           >
             <Subtitles className="h-3 w-3 shrink-0" />
-            <span>字幕</span>
+            <span>{tr('字幕')}</span>
           </button>
           <button
             onClick={() => void toggleStealth()}
             className={`shrink-0 rounded-full p-1.5 transition hover:bg-white/10 ${
               stealthEnabled ? 'text-emerald-300' : 'text-amber-300'
             }`}
-            title={stealthEnabled ? '隱私模式 ON（分享畫面時不顯示此視窗）' : '隱私模式 OFF'}
+            title={stealthEnabled ? tr('隱私模式 ON（分享畫面時不顯示此視窗）') : tr('隱私模式 OFF')}
           >
             {stealthEnabled ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           </button>
@@ -578,28 +579,28 @@ export const OverlayApp: React.FC = () => {
             className={`shrink-0 rounded-full p-1.5 transition hover:bg-white/10 ${
               clickThrough ? 'text-amber-300' : 'text-zinc-400 hover:text-white'
             }`}
-            title="滑鼠穿透鎖定 (Ctrl+Shift+P)"
+            title={tr('滑鼠穿透鎖定 (Ctrl+Shift+P)')}
           >
             {clickThrough ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
           </button>
           <button
             onClick={() => void window.api.openDashboard()}
             className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
-            title="開啟設定與復盤主控台"
+            title={tr('開啟設定與復盤主控台')}
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => void window.api.minimizeOverlay()}
             className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
-            title="最小化"
+            title={tr('最小化')}
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => void window.api.quitApp()}
             className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-rose-500/30 hover:text-rose-200"
-            title="關閉 Veloce"
+            title={tr('關閉 Veloce')}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -617,7 +618,7 @@ export const OverlayApp: React.FC = () => {
                 onClick={() => void startSession()}
                 disabled={!wsConnected}
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40"
-                title="開始會議翻譯"
+                title={tr('開始會議翻譯')}
               >
                 <Play className="h-3 w-3 fill-current" />
               </button>
@@ -625,7 +626,7 @@ export const OverlayApp: React.FC = () => {
               <button
                 onClick={() => void stopSession()}
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-500"
-                title="結束會議"
+                title={tr('結束會議')}
               >
                 <Square className="h-3 w-3 fill-current" />
               </button>
@@ -642,7 +643,7 @@ export const OverlayApp: React.FC = () => {
                   ? 'text-zinc-200 hover:bg-white/10'
                   : 'bg-rose-500/20 text-rose-300'
               }`}
-              title={config?.capture_mic_enabled !== false ? '麥克風開啟中' : '麥克風已靜音'}
+              title={config?.capture_mic_enabled !== false ? tr('麥克風開啟中') : tr('麥克風已靜音')}
             >
               {config?.capture_mic_enabled !== false ? (
                 <Mic className="h-3 w-3" />
@@ -662,7 +663,7 @@ export const OverlayApp: React.FC = () => {
                   ? 'text-emerald-300 hover:bg-white/10'
                   : 'bg-white/5 text-zinc-500'
               }`}
-              title={config?.capture_system_enabled !== false ? '系統音擷取中' : '系統音已暫停'}
+              title={config?.capture_system_enabled !== false ? tr('系統音擷取中') : tr('系統音已暫停')}
             >
               {config?.capture_system_enabled !== false ? (
                 <Speaker className="h-3 w-3" />
@@ -680,7 +681,7 @@ export const OverlayApp: React.FC = () => {
                   ? 'bg-indigo-500/30 text-indigo-200'
                   : 'text-zinc-400 hover:bg-white/10 hover:text-zinc-200'
               }`}
-              title="音源與模型設定"
+              title={tr('音源與模型設定')}
             >
               <SlidersHorizontal className="h-3 w-3" />
             </button>
@@ -696,14 +697,14 @@ export const OverlayApp: React.FC = () => {
             }`}
             title={
               aiAssistEnabled
-                ? 'AI 輔助回應：開啟中（點擊關閉，關閉後不會產生任何回應建議）'
-                : 'AI 輔助回應：已關閉（點擊開啟）'
+                ? tr('AI 輔助回應：開啟中（點擊關閉，關閉後不會產生任何回應建議）')
+                : tr('AI 輔助回應：已關閉（點擊開啟）')
             }
           >
             <span
               className={`h-2 w-2 rounded-full ${aiAssistEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`}
             />
-            AI 輔助 {aiAssistEnabled ? '開' : '關'}
+            {tr('AI 輔助')} {aiAssistEnabled ? tr('開') : tr('關')}
           </button>
 
           <button
@@ -713,10 +714,10 @@ export const OverlayApp: React.FC = () => {
                 ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
                 : 'border-white/15 bg-zinc-900 text-zinc-300 hover:text-amber-300'
             }`}
-            title="展開／收合 AI 面板 (Ctrl+Space)"
+            title={tr('展開／收合 AI 面板 (Ctrl+Space)')}
           >
             <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
-            <span>AI 面板</span>
+            <span>{tr('AI 面板')}</span>
           </button>
         </div>
       </div>
@@ -778,10 +779,10 @@ export const OverlayApp: React.FC = () => {
                 })
               }
               className="shrink-0 rounded-full border border-white/10 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 outline-none hover:border-white/25"
-              title="切換情境：模擬面試練習 / 商務會議"
+              title={tr('切換情境：模擬面試練習 / 商務會議')}
             >
-              <option value="interview">面試練習</option>
-              <option value="meeting">會議</option>
+              <option value="interview">{tr('面試練習')}</option>
+              <option value="meeting">{tr('會議')}</option>
             </select>
 
             <button
@@ -798,19 +799,19 @@ export const OverlayApp: React.FC = () => {
               }`}
               title={
                 config?.multi_speaker_enabled
-                  ? '多人辨識模式（點擊可鎖定為單一講者，適合演講/影片/1對1面試）'
-                  : '單一講者鎖定模式（遠端固定為講者 A，不拆分講者）'
+                  ? tr('多人辨識模式（點擊可鎖定為單一講者，適合演講/影片/1對1面試）')
+                  : tr('單一講者鎖定模式（遠端固定為講者 A，不拆分講者）')
               }
             >
               {config?.multi_speaker_enabled ? (
                 <>
                   <Users className="h-2.5 w-2.5 shrink-0" />
-                  <span>多人</span>
+                  <span>{tr('多人')}</span>
                 </>
               ) : (
                 <>
                   <User className="h-2.5 w-2.5 shrink-0" />
-                  <span>單人</span>
+                  <span>{tr('單人')}</span>
                 </>
               )}
             </button>
@@ -827,10 +828,10 @@ export const OverlayApp: React.FC = () => {
                   ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                   : 'border-white/10 bg-white/5 text-zinc-400 hover:text-zinc-200'
               }`}
-              title="偵測到對方提問或異議時，自動預先生成提詞建議"
+              title={tr('偵測到對方提問或異議時，自動預先生成提詞建議')}
             >
               <Zap className="h-2.5 w-2.5 shrink-0" />
-              <span>自動提詞</span>
+              <span>{tr('自動提詞')}</span>
             </button>)}
 
             <button
@@ -845,10 +846,10 @@ export const OverlayApp: React.FC = () => {
                   ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
                   : 'border-white/10 bg-white/5 text-zinc-400 hover:text-zinc-200'
               }`}
-              title="即時翻譯並輸出至虛擬麥克風 (Ctrl+Shift+D)"
+              title={tr('即時翻譯並輸出至虛擬麥克風 (Ctrl+Shift+D)')}
             >
               <Volume2 className="h-2.5 w-2.5 shrink-0" />
-              <span>代發聲</span>
+              <span>{tr('代發聲')}</span>
             </button>
             <button
               onClick={() =>
@@ -862,10 +863,10 @@ export const OverlayApp: React.FC = () => {
                   ? 'border-violet-400/40 bg-violet-500/15 text-violet-200'
                   : 'border-white/10 bg-white/5 text-zinc-400 hover:text-zinc-200'
               }`}
-              title="對方語音合成中文播到耳機 (Ctrl+Shift+L)"
+              title={tr('對方語音合成中文播到耳機 (Ctrl+Shift+L)')}
             >
               <Ear className="h-2.5 w-2.5 shrink-0" />
-              <span>耳機口譯</span>
+              <span>{tr('耳機口譯')}</span>
             </button>
             {config?.outgoing_dubbing_enabled && config?.ptt_mode && (
               <button
@@ -878,7 +879,7 @@ export const OverlayApp: React.FC = () => {
                     : 'border border-white/15 bg-zinc-800 text-zinc-200'
                 }`}
               >
-                {pttActive ? '發聲中' : '按住說'}
+                {pttActive ? tr('發聲中') : tr('按住說')}
               </button>
             )}
           </div>
@@ -888,19 +889,19 @@ export const OverlayApp: React.FC = () => {
         {showAudioSources && config && (
           <div className="absolute inset-x-2 top-full z-30 mt-1 max-h-[70vh] space-y-2 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-2.5 text-[11px] shadow-2xl">
             <div className="flex items-center justify-between text-zinc-300">
-              <span className="font-semibold">音源與模型設定</span>
+              <span className="font-semibold">{tr('音源與模型設定')}</span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={refreshDevices}
                   className="inline-flex items-center gap-1 text-[10px] text-amber-300 hover:text-amber-200"
                 >
                   <RefreshCw className="h-3 w-3" />
-                  重掃裝置
+                  {tr('重掃裝置')}
                 </button>
                 <button
                   onClick={() => setShowAudioSources(false)}
                   className="rounded-full p-0.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-                  title="關閉"
+                  title={tr('關閉')}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -909,7 +910,7 @@ export const OverlayApp: React.FC = () => {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[10px] text-zinc-400">
-                  系統聲音輸入源 (對方發言)
+                  {tr('系統聲音輸入源 (對方發言)')}
                 </label>
                 <select
                   value={config.system_audio_source ?? ''}
@@ -920,19 +921,19 @@ export const OverlayApp: React.FC = () => {
                   }
                   className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
                 >
-                  <option value="">WASAPI Process Loopback (排除自身防回音)</option>
+                  <option value="">{tr('WASAPI Process Loopback (排除自身防回音)')}</option>
                   {outputs
                     .filter((d) => !d.is_virtual_cable)
                     .map((d) => (
                       <option key={d.name} value={`device:${d.name}`}>
-                        播放裝置：{d.name}
+                        {tr('播放裝置：')}{d.name}
                       </option>
                     ))}
                 </select>
               </div>
               <div>
                 <label className="mb-1 block text-[10px] text-zinc-400">
-                  麥克風輸入源 (我方語音)
+                  {tr('麥克風輸入源 (我方語音)')}
                 </label>
                 <select
                   value={config.mic_device ?? ''}
@@ -943,10 +944,10 @@ export const OverlayApp: React.FC = () => {
                   }
                   className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
                 >
-                  <option value="">系統預設麥克風</option>
+                  <option value="">{tr('系統預設麥克風')}</option>
                   {inputs.map((d) => (
                     <option key={d.name} value={d.name}>
-                      {d.name} {d.is_default ? '(預設)' : ''}
+                      {d.name} {d.is_default ? tr('(預設)') : ''}
                     </option>
                   ))}
                 </select>
@@ -955,7 +956,7 @@ export const OverlayApp: React.FC = () => {
             {config.llm_provider === 'gemini' && (
               <div>
                 <label className="mb-1 block text-[10px] text-zinc-400">
-                  即時口譯與 AI 回應模型（零思考延遲）
+                  {tr('即時口譯與 AI 回應模型（零思考延遲）')}
                 </label>
                 <select
                   value={config.gemini_model}
@@ -967,10 +968,10 @@ export const OverlayApp: React.FC = () => {
                   className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
                 >
                   <option value="gemini-2.5-flash">
-                    Gemini 2.5 Flash（高精準語意修正 · 推薦）
+                    {tr('Gemini 2.5 Flash（高精準語意修正 · 推薦）')}
                   </option>
-                  <option value="gemini-2.0-flash">Gemini 2.0 Flash（穩定高速）</option>
-                  <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite（輕量）</option>
+                  <option value="gemini-2.0-flash">{tr('Gemini 2.0 Flash（穩定高速）')}</option>
+                  <option value="gemini-2.5-flash-lite">{tr('Gemini 2.5 Flash-Lite（輕量）')}</option>
                 </select>
               </div>
             )}
@@ -979,12 +980,12 @@ export const OverlayApp: React.FC = () => {
 
         {!hasAnyKey && (
           <div className="flex items-center justify-between rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200">
-            <span>尚未設定 API Key，請先填入 Gemini API Key 開始使用。</span>
+            <span>{tr('尚未設定 API Key，請先填入 Gemini API Key 開始使用。')}</span>
             <button
               onClick={() => void window.api.openDashboard()}
               className="rounded bg-amber-500/25 px-2 py-0.5 font-semibold hover:bg-amber-500/40"
             >
-              前往設定
+              {tr('前往設定')}
             </button>
           </div>
         )}
@@ -996,7 +997,7 @@ export const OverlayApp: React.FC = () => {
           )}
         {dubbingStatus && dubbingStatus.state !== 'idle' && (
           <div className="truncate text-[10px] text-cyan-300">
-            [{dubbingStatus.direction === 'outgoing' ? '代為發聲' : '耳機口譯'} ·{' '}
+            [{dubbingStatus.direction === 'outgoing' ? tr('代為發聲') : tr('耳機口譯')} ·{' '}
             {dubbingStatus.state}] {dubbingStatus.text}
           </div>
         )}
@@ -1012,9 +1013,9 @@ export const OverlayApp: React.FC = () => {
         >
           {transcripts.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center space-y-1.5 text-center text-xs text-zinc-500">
-              <p>按下左上角 ▶ 開始會議翻譯，譯文會大字顯示在這裡。</p>
+              <p>{tr('按下左上角 ▶ 開始會議翻譯，譯文會大字顯示在這裡。')}</p>
               <p className="text-[11px] text-zinc-600">
-                Ctrl+Space 展開 AI 面板 · Ctrl+Enter 回應最新問題 · Ctrl+Shift+S 字幕模式
+                {tr('Ctrl+Space 展開 AI 面板 · Ctrl+Enter 回應最新問題 · Ctrl+Shift+S 字幕模式')}
               </p>
             </div>
           ) : (
@@ -1050,7 +1051,7 @@ export const OverlayApp: React.FC = () => {
                       {draft && (
                         <span className="inline-flex items-center gap-1 text-amber-300/80">
                           <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
-                          翻譯中
+                          {tr('翻譯中')}
                         </span>
                       )}
                       {canAsk && (
@@ -1061,9 +1062,9 @@ export const OverlayApp: React.FC = () => {
                               ? 'border-rose-400/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/30'
                               : 'border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/30'
                           }`}
-                          title="在 AI 面板生成回應建議"
+                          title={tr('在 AI 面板生成回應建議')}
                         >
-                          {t.intent === 'objection' ? '⚠️ 顧慮' : '❓ 提問'}
+                          {t.intent === 'objection' ? tr('⚠️ 顧慮') : tr('❓ 提問')}
                         </button>
                       )}
                     </div>
@@ -1076,7 +1077,7 @@ export const OverlayApp: React.FC = () => {
                         {t.translated}
                       </div>
                     ) : draft ? (
-                      <div className="text-xs italic text-amber-300/70">即時口譯生成中...</div>
+                      <div className="text-xs italic text-amber-300/70">{tr('即時口譯生成中...')}</div>
                     ) : null}
                     {subtitleShowOriginal && t.original ? (
                       <div className="mt-0.5 text-[11.5px] leading-snug text-zinc-500">
@@ -1096,7 +1097,7 @@ export const OverlayApp: React.FC = () => {
                 className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-zinc-950/90 px-3 py-1 text-[11px] font-semibold text-amber-300 shadow-lg backdrop-blur hover:bg-zinc-900"
               >
                 <ArrowDown className="h-3 w-3" />
-                回到最新翻譯
+                {tr('回到最新翻譯')}
               </button>
             </div>
           )}
@@ -1107,7 +1108,7 @@ export const OverlayApp: React.FC = () => {
           <button
             onClick={() => openAiPanel()}
             className="m-2 flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-[#17171b] px-3 py-2 text-left text-[12px] hover:border-white/30"
-            title="展開 AI 面板 (Ctrl+Space)"
+            title={tr('展開 AI 面板 (Ctrl+Space)')}
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
             <span className="min-w-0 flex-1 truncate text-zinc-200">{stripText}</span>
@@ -1142,7 +1143,7 @@ export const OverlayApp: React.FC = () => {
               <button
                 onClick={() => setSidebarOpen(false)}
                 className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-                title="收合 (Ctrl+Space)"
+                title={tr('收合 (Ctrl+Space)')}
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -1156,14 +1157,14 @@ export const OverlayApp: React.FC = () => {
                   ) : !replyText && !replyStreaming ? (
                     <div className="space-y-2 py-1 text-xs text-zinc-400">
                       <p>
-                        點翻譯句旁的 ❓ 或按 Ctrl+Enter，就會針對最新的問題生成回應建議。
+                        {tr('點翻譯句旁的 ❓ 或按 Ctrl+Enter，就會針對最新的問題生成回應建議。')}
                       </p>
                       <button
                         onClick={() => void triggerReply({ action: 'reply', stance: selectedStance })}
                         disabled={!aiAssistEnabled}
                         className="rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/30 disabled:opacity-40"
                       >
-                        針對最新對話生成建議
+                        {tr('針對最新對話生成建議')}
                       </button>
                     </div>
                   ) : (
@@ -1190,7 +1191,7 @@ export const OverlayApp: React.FC = () => {
                       ) : replyStreaming ? (
                         <div className="flex items-center gap-1.5 text-xs text-zinc-400">
                           <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
-                          AI 正在提煉回應...
+                          {tr('AI 正在提煉回應...')}
                         </div>
                       ) : null}
                       {parsedReply.zh && (
@@ -1202,22 +1203,22 @@ export const OverlayApp: React.FC = () => {
                         <button
                           onClick={() => void handleCopyReply()}
                           className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/10"
-                          title="複製英文稿 (Ctrl+Shift+C)"
+                          title={tr('複製英文稿 (Ctrl+Shift+C)')}
                         >
                           {copied ? (
                             <Check className="h-3 w-3 text-emerald-400" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
-                          {copied ? '已複製' : '複製'}
+                          {copied ? tr('已複製') : tr('複製')}
                         </button>
                         <button
                           onClick={() => speakTest('outgoing', parsedReply.en || replyText)}
                           className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-cyan-500/20"
-                          title="由 AI 唸出並送至虛擬麥克風"
+                          title={tr('由 AI 唸出並送至虛擬麥克風')}
                         >
                           <Volume2 className="h-3 w-3" />
-                          朗讀
+                          {tr('朗讀')}
                         </button>
                         <button
                           onClick={() =>
@@ -1227,7 +1228,7 @@ export const OverlayApp: React.FC = () => {
                           className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-40"
                         >
                           <RefreshCw className={`h-3 w-3 ${replyStreaming ? 'animate-spin' : ''}`} />
-                          重新生成
+                          {tr('重新生成')}
                         </button>
                       </div>
                       {(parsedReply.next || replyRagSnippets.length > 0) && (
@@ -1236,7 +1237,7 @@ export const OverlayApp: React.FC = () => {
                             onClick={() => setNextExpanded((v) => !v)}
                             className="flex w-full items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200"
                           >
-                            <span>下一步</span>
+                            <span>{tr('下一步')}</span>
                             {nextExpanded ? (
                               <ChevronUp className="h-3.5 w-3.5" />
                             ) : (
@@ -1288,7 +1289,7 @@ export const OverlayApp: React.FC = () => {
                                 : 'border-white/12 bg-[#1a1a1f] text-zinc-300 hover:border-white/25'
                             } disabled:opacity-50`}
                           >
-                            {stance.label}
+                            {tr(stance.label)}
                           </button>
                         );
                       })}
@@ -1301,7 +1302,7 @@ export const OverlayApp: React.FC = () => {
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-zinc-200">會議重點</span>
+                      <span className="text-xs font-semibold text-zinc-200">{tr('會議重點')}</span>
                       {liveSummaryUpdatedAt && (
                         <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
                           {formatTimeHHMM(liveSummaryUpdatedAt)}
@@ -1314,7 +1315,7 @@ export const OverlayApp: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
                     >
                       <RefreshCw className={`h-3 w-3 ${summaryStreaming ? 'animate-spin' : ''}`} />
-                      {summaryStreaming ? '整理中...' : '立即刷新'}
+                      {summaryStreaming ? tr('整理中...') : tr('立即刷新')}
                     </button>
                   </div>
                   {liveGlossary.length > 0 && (
@@ -1336,7 +1337,7 @@ export const OverlayApp: React.FC = () => {
                       <div className="whitespace-pre-wrap">{summaryText}</div>
                     ) : (
                       <div className="text-xs text-zinc-500">
-                        會議進行中每累積幾句對話，背景會自動整理決定事項、待辦與問題；也可按「立即刷新」。
+                        {tr('會議進行中每累積幾句對話，背景會自動整理決定事項、待辦與問題；也可按「立即刷新」。')}
                       </div>
                     )}
                   </div>
@@ -1347,9 +1348,9 @@ export const OverlayApp: React.FC = () => {
                 <div className="space-y-3">
                   {qaItems.length === 0 ? (
                     <div className="space-y-1 py-4 text-center text-xs text-zinc-500">
-                      <p>在下方輸入問題，例如「他剛剛說的價格是多少？」</p>
+                      <p>{tr('在下方輸入問題，例如「他剛剛說的價格是多少？」')}</p>
                       <p className="text-[11px] text-zinc-600">
-                        AI 會結合即時對話脈絡與你的知識庫 (RAG) 回答。
+                        {tr('AI 會結合即時對話脈絡與你的知識庫 (RAG) 回答。')}
                       </p>
                     </div>
                   ) : (
@@ -1378,7 +1379,7 @@ export const OverlayApp: React.FC = () => {
                           ) : item.answer ? (
                             <div className="whitespace-pre-wrap">{item.answer}</div>
                           ) : (
-                            <div className="text-xs italic text-zinc-400">思考回答中...</div>
+                            <div className="text-xs italic text-zinc-400">{tr('思考回答中...')}</div>
                           )}
                         </div>
                       </div>
@@ -1403,7 +1404,7 @@ export const OverlayApp: React.FC = () => {
                       }
                     }}
                     placeholder={
-                      inputMode === 'ask' ? '問 AI 任何問題...' : '輸入中文，轉成道地英文...'
+                      inputMode === 'ask' ? tr('問 AI 任何問題...') : tr('輸入中文，轉成道地英文...')
                     }
                     className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                   />
@@ -1418,7 +1419,7 @@ export const OverlayApp: React.FC = () => {
                       }`}
                     >
                       <HelpCircle className="h-3 w-3" />
-                      提問
+                      {tr('提問')}
                     </button>
                     <button
                       onClick={() => {
@@ -1432,13 +1433,13 @@ export const OverlayApp: React.FC = () => {
                       }`}
                     >
                       <Languages className="h-3 w-3" />
-                      翻譯
+                      {tr('翻譯')}
                     </button>
                   </div>
                   <button
                     onClick={handlePromptSubmit}
                     className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-200 hover:bg-white/20"
-                    title="送出"
+                    title={tr('送出')}
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
                   </button>

@@ -1,0 +1,301 @@
+0 Respuesta
+1 Puntos
+2 Preguntar
+3 La IA está generando una sugerencia de respuesta...
+4 Hay una nueva sugerencia de respuesta: haz clic para verla
+5 1 pregunta detectada: haz clic para ver y generar una respuesta
+6 Panel de IA · Respuesta / Puntos / Preguntar
+7 Panel de IA · Puntos / Preguntar
+8 Iniciar
+9 Detener
+10 Entrada de audio del sistema
+11 Audio del sistema
+12 Entrada del micrófono
+13 Micrófono
+14 Silenciado
+15 Alternar subtítulos bilingües o solo traducción
+16 Bilingüe
+17 Solo traducción
+18 Cambiar tamaño de fuente de los subtítulos
+19 Grande
+20 Normal
+21 Bloqueo de clics a través (Ctrl+Shift+P)
+22 Abrir panel de control
+23 Volver al panel completo (Ctrl+Shift+S)
+24 Panel completo
+25 Cerrar Veloce
+26 Modo subtítulos en espera. Lo que se hable aparecerá en la parte inferior de la pantalla...
+27 Pulsa "Iniciar" arriba para ver subtítulos bilingües en vivo en la parte inferior de la pantalla (Ctrl+Shift+S vuelve al panel completo)
+28 Traduciendo...
+29 Escuchando traducción en vivo ({0})
+30 En espera · pulsa ▶ arriba a la izquierda para empezar
+31 Conectando con el motor de audio Rust...
+32 Opacidad de la ventana {0}%
+33 Mostrar / ocultar el texto original
+34 Original
+35 Cambiar al modo de subtítulos de cine en la parte inferior (Ctrl+Shift+S)
+36 Subtítulos
+37 Modo privado ACTIVADO (esta ventana no se muestra al compartir pantalla)
+38 Modo privado DESACTIVADO
+39 Abrir ajustes y panel de revisión
+40 Minimizar
+41 Iniciar traducción de la reunión
+42 Terminar reunión
+43 Micrófono activado
+44 Micrófono silenciado
+45 Capturando audio del sistema
+46 Audio del sistema en pausa
+47 Fuentes de audio y modelos
+48 Respuestas asistidas por IA: ACTIVADAS (clic para desactivar; no se generarán sugerencias)
+49 Respuestas asistidas por IA: DESACTIVADAS (clic para activar)
+50 Asistente IA
+51 Sí
+52 No
+53 Expandir / contraer el panel de IA (Ctrl+Space)
+54 Panel de IA
+55 Cambiar escenario: práctica de entrevista / reunión de negocios
+56 Práctica de entrevista
+57 Reunión
+58 Detección de varios hablantes (clic para fijar un solo hablante; ideal para charlas, vídeos y entrevistas 1 a 1)
+59 Bloqueo de un solo hablante (el interlocutor es siempre el Hablante A, sin dividir)
+60 Varios
+61 Uno
+62 Preparar sugerencias de respuesta automáticamente al detectar una pregunta u objeción
+63 Sugerir auto
+64 Traducir en vivo y enviar al micrófono virtual (Ctrl+Shift+D)
+65 Hablar por mí
+66 Reproducir en tus auriculares la voz traducida del interlocutor (Ctrl+Shift+L)
+67 Intérprete en auriculares
+68 Hablando
+69 Mantén para hablar
+70 Volver a buscar dispositivos
+71 Cerrar
+72 Fuente de audio del sistema (voz del interlocutor)
+73 WASAPI Process Loopback (se excluye a sí mismo, sin eco)
+74 Dispositivo de reproducción:
+75 Fuente del micrófono (tu voz)
+76 Micrófono predeterminado del sistema
+77 (predeterminado)
+78 Modelo de interpretación en vivo y respuestas de IA (sin retraso de razonamiento)
+79 Gemini 2.5 Flash (corrección semántica de alta precisión · recomendado)
+80 Gemini 2.0 Flash (estable y rápido)
+81 Gemini 2.5 Flash-Lite (ligero)
+82 Aún no hay clave de API. Introduce una clave de API de Gemini para empezar.
+83 Ir a ajustes
+84 Hablando por ti
+85 Pulsa ▶ arriba a la izquierda para iniciar la traducción de la reunión; las traducciones aparecerán aquí en letra grande.
+86 Ctrl+Space abre el panel de IA · Ctrl+Enter responde a la última pregunta · Ctrl+Shift+S modo subtítulos
+87 Traduciendo
+88 Generar una sugerencia de respuesta en el panel de IA
+89 ⚠️ Preocupación
+90 ❓ Pregunta
+91 Generando interpretación en vivo...
+92 Volver a la última traducción
+93 Abrir panel de IA (Ctrl+Space)
+94 Contraer (Ctrl+Space)
+95 Haz clic en el ❓ junto a una frase traducida o pulsa Ctrl+Enter para generar una respuesta a la última pregunta.
+96 Sugerir respuesta a la última conversación
+97 La IA está preparando una respuesta...
+98 Copiar respuesta en inglés (Ctrl+Shift+C)
+99 Copiado
+100 Copiar
+101 Que la IA lo lea y lo envíe al micrófono virtual
+102 Leer en voz alta
+103 Regenerar
+104 Siguientes pasos
+105 Puntos de la reunión
+106 Resumiendo...
+107 Actualizar ahora
+108 Durante la reunión, cada pocas frases se resumen automáticamente las decisiones, tareas y preguntas pendientes; también puedes pulsar "Actualizar ahora".
+109 Escribe una pregunta abajo, por ejemplo: "¿Qué precio mencionó hace un momento?"
+110 La IA responde usando el contexto de la conversación en vivo y tu base de conocimiento (RAG).
+111 Pensando...
+112 Pregunta lo que quieras a la IA...
+113 Escribe en tu idioma para convertirlo en inglés hablado natural...
+114 Traducir
+115 Enviar
+116 Cargando ajustes...
+117 Los ajustes se guardaron cifrados y se sincronizaron con el motor de audio
+118 Motor Rust:
+119 Conectado
+120 Conectando
+121 API y modelos
+122 Asistente de audio y VB-CABLE
+123 Base de conocimiento (RAG local)
+124 Registros de reuniones y revisión de expresión oral
+125 Abrir el modo de subtítulos de cine en la parte inferior
+126 Atajos globales
+127 Ctrl+Shift+S: modo subtítulos / panel
+128 Ctrl+Shift+H: mostrar / ocultar la superposición
+129 Ctrl+Shift+Space: sugerencia de respuesta de IA
+130 Ctrl+Space: expandir / contraer el panel de IA
+131 Ctrl+Enter: responder a la última pregunta
+132 Ctrl+Shift+D: activar/desactivar hablar por mí
+133 Ctrl+Shift+L: activar/desactivar intérprete en auriculares
+134 Ajustes de API y motores multimodelo
+135 Todas las claves de API se cifran con Windows DPAPI (`safeStorage`) y se guardan en local; nunca pasan por un servidor intermedio de terceros.
+136 Inicio rápido (recomendado)
+137 Prueba completa de Gemini con una clave (reconocimiento de voz + traducción + sugerencias de IA + RAG + salida de voz)
+138 Cambiar todo a Gemini y probar la conexión
+139 Pega tu clave de API de Gemini de Google AI Studio
+140 Modelo de transcripción en streaming Gemini Live
+141 Gemini 2.5 Flash Native Audio Live (el más reciente y rápido · recomendado)
+142 Gemini 2.5 Flash Native Audio Live (respaldo 09-2025)
+143 Gemini 2.0 Flash Live (estable)
+144 Modelo de traducción / respuestas de IA (retraso de razonamiento desactivado)
+145 Gemini 2.5 Flash (sin razonamiento, rápido y preciso · muy recomendado)
+146 Gemini 2.0 Flash (estable, preciso y de baja latencia)
+147 Gemini 2.5 Flash-Lite (ligero, ahorra cuota)
+148 Modelo de síntesis de voz de Gemini (TTS)
+149 Voz predefinida de Gemini
+150 Kore (voz femenina clara)
+151 Puck (voz masculina natural)
+152 Charon (voz masculina serena)
+153 Aoede (voz femenina profesional)
+154 ⚡ Streaming de latencia ultrabaja: con una sola clave de API de Gemini puedes
+155 transcribir mientras se habla, con traducción
+156 incremental en segundo plano sin bloqueos (si se bloquea WebSocket, vuelve automáticamente al modo rápido por segmentos). También puedes combinar Deepgram, OpenAI, Groq u Ollama más abajo en cualquier momento.
+157 Proveedores del flujo (combinables)
+158 Reconocimiento de voz (ASR)
+159 Gemini Live WebSocket (streaming más rápido · una sola clave)
+160 Gemini Multimodal (modo SSE por segmentos)
+161 Deepgram Nova-3 WebSocket (latencia muy baja)
+162 AssemblyAI Streaming (tiempo real)
+163 Traducción y sugerencias de IA (LLM)
+164 Groq (inferencia rápida de Llama 3.3)
+165 Ollama (LLM local sin conexión)
+166 Salida de voz en vivo (TTS)
+167 Cartesia Sonic (latencia ultrabaja de 120 ms)
+168 Idioma del interlocutor
+169 Idioma de destino para el interlocutor
+170 Mi lengua materna
+171 Idioma de salida de mi interpretación
+172 Claves de API de terceros (avanzado)
+173 Probar Deepgram
+174 Probar AssemblyAI
+175 Probar Cartesia
+176 Probar OpenAI
+177 Probar Groq
+178 Ollama Base URL (local sin conexión)
+179 Probar Ollama
+180 Asistente de dispositivos de audio e interpretación bidireccional con VB-CABLE
+181 En Windows, WASAPI Process Loopback excluye el audio de este propio motor, así que reproducir traducciones por los auriculares nunca crea un bucle de eco.
+182 Volver a buscar dispositivos
+183 Cable de audio virtual detectado:
+184 En Zoom / Google Meet / Teams, selecciónalo como tu "Micrófono":
+185 . Con "hablar por mí" desactivado, la app transmite tu micrófono físico con baja latencia.
+186 No se detectó el cable de audio virtual VB-CABLE
+187 Sin VB-CABLE puedes seguir usando subtítulos bilingües, sugerencias de respuesta de IA, revisión posterior a la reunión e interpretación en auriculares. Para enviar voz en inglés sintetizada por IA al micrófono de la reunión, instala el VB-CABLE gratuito y pulsa "Volver a buscar dispositivos".
+188 Ir al sitio web de VB-CABLE
+189 Capturar el audio del sistema (voz del interlocutor)
+190 Captura el sonido de aplicaciones de reuniones, navegadores o vídeos para traducirlo.
+191 Capturar el micrófono físico (mi voz)
+192 Si usas altavoces en lugar de auriculares, desactiva esto y lee solo los subtítulos para que el micrófono no capte el eco de los altavoces.
+193 Fuente de audio del sistema (cómo se captura el audio del interlocutor)
+194 WASAPI Process Loopback (excluye esta app, sin eco · recomendado)
+195 Loopback de un dispositivo de reproducción concreto:
+196 Fuente del micrófono físico (tú hablando)
+197 Salida de auriculares / altavoces (escuchar la interpretación)
+198 Dispositivo de salida predeterminado del sistema
+199 Destino del micrófono virtual (hablar por mí)
+200 Detectar automáticamente CABLE Input / BlackHole
+201 ★Cable virtual
+202 Monitor de niveles de dos pistas en vivo
+203 Audio del sistema (interlocutor)
+204 Voz detectada
+205 Micrófono físico (yo)
+206 Detección y unión inteligente de frases
+207 Si el hablante hace una pausa o no termina la idea, se une en una sola frase y se vuelve a traducir
+208 Glosario personalizado
+209 Nombres de productos, personas y empresas (uno por línea o separados por comas). Se pasan al reconocimiento de voz y a la traducción. Si un término se oye mal con frecuencia, escribe "correcto=mal1|mal2", por ejemplo Ruruki=Robert Lee|Ruraleaf; se corrige automáticamente tras el reconocimiento. Reinicia la traducción después de cambiarlo.
+210 p. ej.: Veloce Ruruki=Robert Lee|Ruraleaf
+211 Tolerancia de pausa VAD para cortar una frase
+212 350 ms (ultrarrápido, traduce antes)
+213 500 ms (rápido y fluido · recomendado)
+214 850 ms (estable, frases completas)
+215 Detección automática de varios hablantes (A/B/C/D por tono y timbre)
+216 Si solo escuchas a un hablante o una entrevista 1 a 1, desactívalo para fijar un solo hablante y evitar cortes erróneos
+217 Pulsar para hablar (Push-to-Talk) en la voz interpretada
+218 Generar automáticamente un borrador de respuesta de IA cuando el otro hace una pregunta
+219 Prueba de síntesis de voz bidireccional
+220 Comprueba si el proveedor de TTS seleccionado y la salida de audio local funcionan.
+221 Hola, esta es una prueba de audio de interpretación en vivo por auriculares, sin eco propio.
+222 Probar la reproducción de interpretación en auriculares
+223 Probar la escritura en el micrófono virtual VB-CABLE
+224 Estado:
+225 Base de conocimiento personal (RAG vectorial local)
+226 Importa tu currículum, la descripción del puesto (JD), la arquitectura de proyectos o las FAQ de producto; al pedir sugerencias a la IA se recuperan automáticamente los pasajes más relevantes.
+227 Creando índice...
+228 Importar documento (.pdf / .md / .txt)
+229 Pegar rápido texto de currículum / JD
+230 Nombre del documento (p. ej.: Senior Backend Resume / Google JD)
+231 Pega aspectos destacados del currículum, casos de proyectos STAR, detalles de productos de la empresa...
+232 Guardar y crear vectores RAG
+233 Documentos indexados (
+234 Aún no se ha importado ningún documento de referencia.
+235 fragmentos semánticos · modo de índice:
+236 Probar búsqueda semántica (p. ej.: Tell me about a high-concurrency system you built)
+237 Probar búsqueda
+238 Similitud:
+239 Historial de reuniones
+240 Actualizar
+241 Aún no hay registros de reuniones. Se guardan automáticamente al iniciar una reunión traducida.
+242 intervenciones
+243 Revisión generada
+244 Sin revisar
+245 Selecciona una reunión a la izquierda para ver la transcripción de dos pistas y el informe de revisión de expresión oral de la IA
+246 Total
+247 registros
+248 La IA está organizando...
+249 Generar acta de la reunión
+250 Generar revisión de la entrevista
+251 Exportar Markdown
+252 Resumen de la reunión
+253 Puntos tratados
+254 Decisiones
+255 Asuntos por aclarar
+256 Acta estructurada de la reunión
+257 Revisión frase a frase de mi intervención (correcciones gramaticales y reformulaciones naturales)
+258 Original:
+259 Corrección gramatical:
+260 Expresión profesional natural:
+261 Transcripción completa de dos pistas
+262 {0} horas
+263 {0} minutos
+264 {0} M de caracteres
+265 {0} caracteres
+266 Uso de API
+267 Medido localmente por Veloce (desde
+268 ), no es una factura oficial; el número de caracteres es solo una aproximación de los tokens. El coste solo se calcula para los elementos con precio unitario.
+269 ¿Borrar todas las estadísticas de uso acumulado? (Los precios unitarios se conservan)
+270 Restablecer estadísticas
+271 Aún no hay uso. Se acumula automáticamente cuando empiezas a traducir.
+272 Servicio
+273 Elemento
+274 Esta reunión
+275 Acumulado
+276 Precio unitario (opcional)
+277 Coste acumulado
+278 Coste acumulado total de los elementos con precio unitario:
+279 (la moneda es la de los precios unitarios que introdujiste)
+280 Consultando…
+281 Consultar saldo restante de Deepgram
+282 Solo Deepgram ofrece consulta oficial de saldo; para otros servicios (Gemini, AssemblyAI, etc.) consulta la cuota restante en su propia consola.
+283 Estar de acuerdo
+284 Objetar
+285 Aclarar
+286 Preguntar más
+287 ⏳ Ganar tiempo
+288 📎 Dar un ejemplo
+289 Yo
+290 Hablante {0}
+291 No se pudo generar el informe de revisión
+292 Detección automática
+293 Idioma de la interfaz
+294 Ollama (local)
+295 Reconocimiento de voz
+296 Precio por hora
+297 Precio por millón de caracteres
+298 Traducción / entrada de IA
+299 Traducción / salida de IA
+300 Síntesis de voz

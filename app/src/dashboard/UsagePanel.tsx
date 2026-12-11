@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { UsageSnapshot } from '../types';
+import { t as tr } from '../i18n';
 
 const PROVIDER_NAMES: Record<string, string> = {
   gemini: 'Gemini',
@@ -24,9 +25,9 @@ const KINDS: Record<string, KindInfo> = {
 function formatAmount(kind: string, v: number): string {
   if (kind === 'audio_sec') {
     const m = v / 60;
-    return m >= 60 ? `${(m / 60).toFixed(2)} 小時` : `${m.toFixed(1)} 分鐘`;
+    return m >= 60 ? tr('{0} 小時', [(m / 60).toFixed(2)]) : tr('{0} 分鐘', [m.toFixed(1)]);
   }
-  return v >= 1_000_000 ? `${(v / 1_000_000).toFixed(2)} M 字元` : `${Math.round(v).toLocaleString()} 字元`;
+  return v >= 1_000_000 ? tr('{0} M 字元', [(v / 1_000_000).toFixed(2)]) : tr('{0} 字元', [Math.round(v).toLocaleString()]);
 }
 
 function rows(snap: UsageSnapshot): { key: string; provider: string; kind: string }[] {
@@ -76,35 +77,34 @@ export const UsagePanel: React.FC = () => {
     <div className="rounded-2xl border border-slate-700 bg-slate-900/70 p-5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-bold text-white">API 用量統計</h2>
+          <h2 className="text-base font-bold text-white">{tr('API 用量統計')}</h2>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            由 Veloce 在本機計量（自 {new Date(snap.since).toLocaleString()} 起），不是各家官方帳單；字元數只是 token 的近似值。
-            只有填寫單價的項目才會換算費用。
+            {tr('由 Veloce 在本機計量（自')} {new Date(snap.since).toLocaleString()} {tr('起），不是各家官方帳單；字元數只是 token 的近似值。 只有填寫單價的項目才會換算費用。')}
           </p>
         </div>
         <button
           onClick={() => {
-            if (window.confirm('確定要清除所有累計用量統計嗎？（單價設定會保留）')) void window.api.resetUsage();
+            if (window.confirm(tr('確定要清除所有累計用量統計嗎？（單價設定會保留）'))) void window.api.resetUsage();
           }}
           className="rounded-lg border border-rose-500/50 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/10"
         >
-          重置統計
+          {tr('重置統計')}
         </button>
       </div>
 
       {list.length === 0 ? (
-        <p className="text-xs text-slate-400">尚無用量，開始翻譯後會自動累計。</p>
+        <p className="text-xs text-slate-400">{tr('尚無用量，開始翻譯後會自動累計。')}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="text-slate-400">
               <tr>
-                <th className="py-1 pr-3">服務</th>
-                <th className="py-1 pr-3">項目</th>
-                <th className="py-1 pr-3">本次會議</th>
-                <th className="py-1 pr-3">累計</th>
-                <th className="py-1 pr-3">單價（選填）</th>
-                <th className="py-1">累計費用</th>
+                <th className="py-1 pr-3">{tr('服務')}</th>
+                <th className="py-1 pr-3">{tr('項目')}</th>
+                <th className="py-1 pr-3">{tr('本次會議')}</th>
+                <th className="py-1 pr-3">{tr('累計')}</th>
+                <th className="py-1 pr-3">{tr('單價（選填）')}</th>
+                <th className="py-1">{tr('累計費用')}</th>
               </tr>
             </thead>
             <tbody>
@@ -114,8 +114,8 @@ export const UsagePanel: React.FC = () => {
                 const c = cost(r.key, r.kind, total);
                 return (
                   <tr key={r.key} className="border-t border-slate-800">
-                    <td className="py-1.5 pr-3 text-slate-200">{PROVIDER_NAMES[r.provider] ?? r.provider}</td>
-                    <td className="py-1.5 pr-3 text-slate-300">{k.label}</td>
+                    <td className="py-1.5 pr-3 text-slate-200">{r.provider === 'ollama' ? tr('Ollama（本機）') : (PROVIDER_NAMES[r.provider] ?? r.provider)}</td>
+                    <td className="py-1.5 pr-3 text-slate-300">{tr(k.label)}</td>
                     <td className="py-1.5 pr-3 text-slate-300">{formatAmount(r.kind, snap.session[r.key] ?? 0)}</td>
                     <td className="py-1.5 pr-3 text-slate-100">{formatAmount(r.kind, total)}</td>
                     <td className="py-1.5 pr-3">
@@ -123,7 +123,7 @@ export const UsagePanel: React.FC = () => {
                         type="number"
                         min={0}
                         step="any"
-                        placeholder={k.priceLabel}
+                        placeholder={tr(k.priceLabel)}
                         defaultValue={snap.prices[r.key] ?? ''}
                         onBlur={(e) => {
                           const raw = e.target.value.trim();
@@ -139,7 +139,7 @@ export const UsagePanel: React.FC = () => {
             </tbody>
           </table>
           {anyPrice && (
-            <p className="mt-1 text-[11px] text-slate-400">已填單價項目的累計費用合計：{totalCost.toFixed(4)}（幣別依你填寫的單價為準）</p>
+            <p className="mt-1 text-[11px] text-slate-400">{tr('已填單價項目的累計費用合計：')}{totalCost.toFixed(4)}{tr('（幣別依你填寫的單價為準）')}</p>
           )}
         </div>
       )}
@@ -150,13 +150,13 @@ export const UsagePanel: React.FC = () => {
           disabled={loadingBalance}
           className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-50"
         >
-          {loadingBalance ? '查詢中…' : '查詢 Deepgram 剩餘餘額'}
+          {loadingBalance ? tr('查詢中…') : tr('查詢 Deepgram 剩餘餘額')}
         </button>
         {balance && (
           <span className={`text-xs ${balance.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{balance.message}</span>
         )}
         <span className="text-[11px] text-slate-500">
-          只有 Deepgram 提供官方餘額查詢；其他服務（Gemini、AssemblyAI 等）請至其官方後台查看剩餘額度。
+          {tr('只有 Deepgram 提供官方餘額查詢；其他服務（Gemini、AssemblyAI 等）請至其官方後台查看剩餘額度。')}
         </span>
       </div>
     </div>

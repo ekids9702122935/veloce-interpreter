@@ -28,6 +28,7 @@ import {
   type RagDocumentInfo,
   type RagSnippet,
 } from '../types';
+import { t as tr, getLang, setLang, UI_LANGUAGES, type UiLang } from '../i18n';
 
 type TabKey = 'api' | 'audio' | 'rag' | 'history';
 
@@ -89,14 +90,14 @@ export const DashboardApp: React.FC = () => {
   if (!config) {
     return (
       <div className="flex h-screen items-center justify-center bg-obsidian text-slate-300">
-        載入設定中...
+        {tr('載入設定中...')}
       </div>
     );
   }
 
   const handleSavePatch = async (patch: Parameters<typeof updateConfig>[0]) => {
     await updateConfig(patch);
-    setSavedNotice('設定已加密儲存並同步至音訊引擎');
+    setSavedNotice(tr('設定已加密儲存並同步至音訊引擎'));
     setTimeout(() => setSavedNotice(null), 2000);
   };
 
@@ -167,16 +168,30 @@ export const DashboardApp: React.FC = () => {
                 wsConnected ? 'bg-emerald-400' : 'bg-rose-400'
               }`}
             />
-            Rust 引擎：{wsConnected ? '已連線' : '連線中'}
+            {tr('Rust 引擎：')}{wsConnected ? tr('已連線') : tr('連線中')}
           </div>
+          <label className="mt-3 block text-[11px] text-slate-400">
+            {tr('介面語言')}
+            <select
+              value={getLang()}
+              onChange={(e) => setLang(e.target.value as UiLang)}
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2 py-1.5 text-xs text-slate-100"
+            >
+              {UI_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <nav className="flex-1 space-y-1">
           {[
-            { id: 'api', label: 'API 與模型設定', icon: Cpu },
-            { id: 'audio', label: '音訊與 VB-CABLE 精靈', icon: Mic },
-            { id: 'rag', label: '知識庫 (本地 RAG)', icon: BookOpen },
-            { id: 'history', label: '會議紀錄與口說復盤', icon: History },
+            { id: 'api', label: tr('API 與模型設定'), icon: Cpu },
+            { id: 'audio', label: tr('音訊與 VB-CABLE 精靈'), icon: Mic },
+            { id: 'rag', label: tr('知識庫 (本地 RAG)'), icon: BookOpen },
+            { id: 'history', label: tr('會議紀錄與口說復盤'), icon: History },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -202,17 +217,17 @@ export const DashboardApp: React.FC = () => {
             onClick={() => void window.api.setOverlayMode('subtitle')}
             className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600/80 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
           >
-            開啟螢幕下方電影字幕模式
+            {tr('開啟螢幕下方電影字幕模式')}
           </button>
           <div className="rounded-xl border border-white/10 bg-slate-900/60 p-3 text-[11px] text-slate-400 space-y-1">
-            <div className="font-semibold text-slate-200">全域快捷鍵</div>
-            <div>Ctrl+Shift+S：電影字幕 / 面板切換</div>
-            <div>Ctrl+Shift+H：顯示/隱藏懸浮窗</div>
-            <div>Ctrl+Shift+Space：AI 回答建議</div>
-            <div>Ctrl+Space：展開/收合 AI 面板</div>
-            <div>Ctrl+Enter：回應最新問題</div>
-            <div>Ctrl+Shift+D：開關代為發聲</div>
-            <div>Ctrl+Shift+L：開關耳機口譯</div>
+            <div className="font-semibold text-slate-200">{tr('全域快捷鍵')}</div>
+            <div>{tr('Ctrl+Shift+S：電影字幕 / 面板切換')}</div>
+            <div>{tr('Ctrl+Shift+H：顯示/隱藏懸浮窗')}</div>
+            <div>{tr('Ctrl+Shift+Space：AI 回答建議')}</div>
+            <div>{tr('Ctrl+Space：展開/收合 AI 面板')}</div>
+            <div>{tr('Ctrl+Enter：回應最新問題')}</div>
+            <div>{tr('Ctrl+Shift+D：開關代為發聲')}</div>
+            <div>{tr('Ctrl+Shift+L：開關耳機口譯')}</div>
           </div>
         </div>
       </aside>
@@ -230,9 +245,9 @@ export const DashboardApp: React.FC = () => {
         {tab === 'api' && (
           <div className="mx-auto max-w-4xl space-y-6">
             <div>
-              <h1 className="text-xl font-bold">API 與多模型引擎設定</h1>
+              <h1 className="text-xl font-bold">{tr('API 與多模型引擎設定')}</h1>
               <p className="mt-1 text-xs text-slate-400">
-                所有 API Key 均透過 Windows DPAPI (`safeStorage`) 加密保存於本機，絕不經過第三方中繼伺服器。
+                {tr('所有 API Key 均透過 Windows DPAPI (`safeStorage`) 加密保存於本機，絕不經過第三方中繼伺服器。')}
               </p>
             </div>
 
@@ -243,17 +258,17 @@ export const DashboardApp: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300">
-                    快速開始推薦
+                    {tr('快速開始推薦')}
                   </span>
                   <h2 className="mt-1 text-base font-bold text-white">
-                    Gemini API 一鍵全功能測試（語音辨識 + 翻譯 + AI 建議 + RAG + 語音輸出）
+                    {tr('Gemini API 一鍵全功能測試（語音辨識 + 翻譯 + AI 建議 + RAG + 語音輸出）')}
                   </h2>
                 </div>
                 <button
                   onClick={() => void handleApplyGeminiAllInOne()}
                   className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
                 >
-                  全部切換為 Gemini 並測試連線
+                  {tr('全部切換為 Gemini 並測試連線')}
                 </button>
               </div>
 
@@ -268,13 +283,13 @@ export const DashboardApp: React.FC = () => {
                     onChange={(e) =>
                       void handleSavePatch({ gemini_api_key: e.target.value })
                     }
-                    placeholder="貼上 Google AI Studio Gemini API Key"
+                    placeholder={tr('貼上 Google AI Studio Gemini API Key')}
                     className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-300">
-                    Gemini Live 即時串流聽寫模型
+                    {tr('Gemini Live 即時串流聽寫模型')}
                   </label>
                   <select
                     value={config.gemini_live_model}
@@ -284,19 +299,19 @@ export const DashboardApp: React.FC = () => {
                     className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
                   >
                     <option value="gemini-2.5-flash-native-audio-preview-12-2025">
-                      Gemini 2.5 Flash Native Audio Live（最新極速串流 · 推薦）
+                      {tr('Gemini 2.5 Flash Native Audio Live（最新極速串流 · 推薦）')}
                     </option>
                     <option value="gemini-2.5-flash-native-audio-preview-09-2025">
-                      Gemini 2.5 Flash Native Audio Live（09-2025 備援）
+                      {tr('Gemini 2.5 Flash Native Audio Live（09-2025 備援）')}
                     </option>
                     <option value="gemini-2.0-flash-live-001">
-                      Gemini 2.0 Flash Live（穩定版）
+                      {tr('Gemini 2.0 Flash Live（穩定版）')}
                     </option>
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-300">
-                    翻譯 / AI 回應模型（已關閉思考延遲）
+                    {tr('翻譯 / AI 回應模型（已關閉思考延遲）')}
                   </label>
                   <select
                     value={config.gemini_model}
@@ -306,13 +321,13 @@ export const DashboardApp: React.FC = () => {
                     className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
                   >
                     <option value="gemini-2.5-flash">
-                      Gemini 2.5 Flash（零思考極速高精準 · 強烈推薦）
+                      {tr('Gemini 2.5 Flash（零思考極速高精準 · 強烈推薦）')}
                     </option>
                     <option value="gemini-2.0-flash">
-                      Gemini 2.0 Flash（穩定高精準低延遲）
+                      {tr('Gemini 2.0 Flash（穩定高精準低延遲）')}
                     </option>
                     <option value="gemini-2.5-flash-lite">
-                      Gemini 2.5 Flash-Lite（輕量省額度）
+                      {tr('Gemini 2.5 Flash-Lite（輕量省額度）')}
                     </option>
                   </select>
                 </div>
@@ -321,7 +336,7 @@ export const DashboardApp: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-300">
-                    Gemini 語音合成模型 (TTS)
+                    {tr('Gemini 語音合成模型 (TTS)')}
                   </label>
                   <input
                     type="text"
@@ -334,7 +349,7 @@ export const DashboardApp: React.FC = () => {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-300">
-                    Gemini 預建聲線
+                    {tr('Gemini 預建聲線')}
                   </label>
                   <select
                     value={config.gemini_voice}
@@ -343,10 +358,10 @@ export const DashboardApp: React.FC = () => {
                     }
                     className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs text-white"
                   >
-                    <option value="Kore">Kore (清晰女聲)</option>
-                    <option value="Puck">Puck (自然男聲)</option>
-                    <option value="Charon">Charon (沉穩男聲)</option>
-                    <option value="Aoede">Aoede (商務女聲)</option>
+                    <option value="Kore">{tr('Kore (清晰女聲)')}</option>
+                    <option value="Puck">{tr('Puck (自然男聲)')}</option>
+                    <option value="Charon">{tr('Charon (沉穩男聲)')}</option>
+                    <option value="Aoede">{tr('Aoede (商務女聲)')}</option>
                   </select>
                 </div>
               </div>
@@ -361,17 +376,17 @@ export const DashboardApp: React.FC = () => {
                 </div>
               )}
               <div className="text-[11px] text-indigo-200/75">
-                ⚡ 超低延遲串流：只需一組 Gemini API Key，即可透過 <b>Gemini Live WebSocket</b> 邊講邊即時聽寫出字，並由背景非阻塞 <b>Gemini 2.5 Flash-Lite</b> 同步增量翻譯（若環境阻擋 WebSocket 會自動無縫退回分段高速模式）。未來也可於下方隨時混搭 Deepgram、OpenAI、Groq 或 Ollama。
+                {tr('⚡ 超低延遲串流：只需一組 Gemini API Key，即可透過')} <b>Gemini Live WebSocket</b> {tr('邊講邊即時聽寫出字，並由背景非阻塞')} <b>Gemini 2.5 Flash-Lite</b> {tr('同步增量翻譯（若環境阻擋 WebSocket 會自動無縫退回分段高速模式）。未來也可於下方隨時混搭 Deepgram、OpenAI、Groq 或 Ollama。')}
               </div>
             </div>
 
             {/* Active Pipeline Routing */}
             <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-5 space-y-4">
-              <h3 className="text-sm font-bold">管線供應商自由切換（可混搭）</h3>
+              <h3 className="text-sm font-bold">{tr('管線供應商自由切換（可混搭）')}</h3>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">
-                    語音辨識 (ASR)
+                    {tr('語音辨識 (ASR)')}
                   </label>
                   <select
                     value={config.asr_provider}
@@ -388,18 +403,18 @@ export const DashboardApp: React.FC = () => {
                     className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                   >
                     <option value="gemini_live">
-                      Gemini Live WebSocket (極速串流 · 單一 Key 推薦)
+                      {tr('Gemini Live WebSocket (極速串流 · 單一 Key 推薦)')}
                     </option>
-                    <option value="gemini">Gemini Multimodal (分段 SSE 模式)</option>
-                    <option value="deepgram">Deepgram Nova-3 WebSocket (極低延遲)</option>
-                    <option value="assemblyai">AssemblyAI Streaming (即時串流)</option>
+                    <option value="gemini">{tr('Gemini Multimodal (分段 SSE 模式)')}</option>
+                    <option value="deepgram">{tr('Deepgram Nova-3 WebSocket (極低延遲)')}</option>
+                    <option value="assemblyai">{tr('AssemblyAI Streaming (即時串流)')}</option>
                     <option value="openai">OpenAI Whisper API</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">
-                    翻譯與 AI 建議 (LLM)
+                    {tr('翻譯與 AI 建議 (LLM)')}
                   </label>
                   <select
                     value={config.llm_provider}
@@ -416,14 +431,14 @@ export const DashboardApp: React.FC = () => {
                   >
                     <option value="gemini">Google Gemini Flash</option>
                     <option value="openai">OpenAI (GPT-4o-mini)</option>
-                    <option value="groq">Groq (Llama 3.3 極速推論)</option>
-                    <option value="ollama">Ollama (本機離線 LLM)</option>
+                    <option value="groq">{tr('Groq (Llama 3.3 極速推論)')}</option>
+                    <option value="ollama">{tr('Ollama (本機離線 LLM)')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">
-                    即時語音輸出 (TTS)
+                    {tr('即時語音輸出 (TTS)')}
                   </label>
                   <select
                     value={config.tts_provider}
@@ -435,7 +450,7 @@ export const DashboardApp: React.FC = () => {
                     className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                   >
                     <option value="gemini">Gemini Audio TTS</option>
-                    <option value="cartesia">Cartesia Sonic (120ms 超低延遲)</option>
+                    <option value="cartesia">{tr('Cartesia Sonic (120ms 超低延遲)')}</option>
                     <option value="openai">OpenAI TTS (gpt-4o-mini-tts)</option>
                   </select>
                 </div>
@@ -444,7 +459,7 @@ export const DashboardApp: React.FC = () => {
               {/* Language Pairs */}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4 pt-2 border-t border-white/10">
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">對方語言</label>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('對方語言')}</label>
                   <select
                     value={config.source_lang}
                     onChange={(e) => void handleSavePatch({ source_lang: e.target.value })}
@@ -452,13 +467,13 @@ export const DashboardApp: React.FC = () => {
                   >
                     {INPUT_LANGUAGE_OPTIONS.map((lang) => (
                       <option key={lang.code} value={lang.code}>
-                        {lang.label}
+                        {lang.code === 'auto' ? tr(lang.label) : lang.label}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">對方翻譯目標</label>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('對方翻譯目標')}</label>
                   <select
                     value={config.target_lang}
                     onChange={(e) => void handleSavePatch({ target_lang: e.target.value })}
@@ -466,13 +481,13 @@ export const DashboardApp: React.FC = () => {
                   >
                     {TARGET_LANGUAGE_OPTIONS.map((lang) => (
                       <option key={lang.code} value={lang.code}>
-                        {lang.label}
+                        {lang.code === 'auto' ? tr(lang.label) : lang.label}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">我方母語</label>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('我方母語')}</label>
                   <select
                     value={config.user_lang}
                     onChange={(e) => void handleSavePatch({ user_lang: e.target.value })}
@@ -480,13 +495,13 @@ export const DashboardApp: React.FC = () => {
                   >
                     {INPUT_LANGUAGE_OPTIONS.map((lang) => (
                       <option key={lang.code} value={lang.code}>
-                        {lang.label}
+                        {lang.code === 'auto' ? tr(lang.label) : lang.label}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">我方口譯輸出語言</label>
+                  <label className="mb-1 block text-[11px] text-slate-400">{tr('我方口譯輸出語言')}</label>
                   <select
                     value={config.outgoing_target_lang}
                     onChange={(e) =>
@@ -496,7 +511,7 @@ export const DashboardApp: React.FC = () => {
                   >
                     {TARGET_LANGUAGE_OPTIONS.map((lang) => (
                       <option key={lang.code} value={lang.code}>
-                        {lang.label}
+                        {lang.code === 'auto' ? tr(lang.label) : lang.label}
                       </option>
                     ))}
                   </select>
@@ -506,7 +521,7 @@ export const DashboardApp: React.FC = () => {
 
             {/* Other Providers Keys */}
             <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-5 space-y-4">
-              <h3 className="text-sm font-bold">進階第三方 API 金鑰選項</h3>
+              <h3 className="text-sm font-bold">{tr('進階第三方 API 金鑰選項')}</h3>
 
               {/* Deepgram */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
@@ -527,7 +542,7 @@ export const DashboardApp: React.FC = () => {
                   onClick={() => testProvider('deepgram')}
                   className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
                 >
-                  測試 Deepgram
+                  {tr('測試 Deepgram')}
                 </button>
               </div>
               {providerTests.deepgram && (
@@ -559,7 +574,7 @@ export const DashboardApp: React.FC = () => {
                   onClick={() => testProvider('assemblyai')}
                   className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
                 >
-                  測試 AssemblyAI
+                  {tr('測試 AssemblyAI')}
                 </button>
               </div>
               {providerTests.assemblyai && (
@@ -601,7 +616,7 @@ export const DashboardApp: React.FC = () => {
                   onClick={() => testProvider('cartesia')}
                   className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
                 >
-                  測試 Cartesia
+                  {tr('測試 Cartesia')}
                 </button>
               </div>
               {providerTests.cartesia && (
@@ -643,7 +658,7 @@ export const DashboardApp: React.FC = () => {
                   onClick={() => testProvider('openai')}
                   className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
                 >
-                  測試 OpenAI
+                  {tr('測試 OpenAI')}
                 </button>
               </div>
               {providerTests.openai && (
@@ -681,14 +696,14 @@ export const DashboardApp: React.FC = () => {
                   onClick={() => testProvider('groq')}
                   className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
                 >
-                  測試 Groq
+                  {tr('測試 Groq')}
                 </button>
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
                 <div className="md:col-span-2">
                   <label className="mb-1 block text-[11px] text-slate-400">
-                    Ollama Base URL (本機離線)
+                    {tr('Ollama Base URL (本機離線)')}
                   </label>
                   <input
                     value={config.ollama_base_url}
@@ -712,7 +727,7 @@ export const DashboardApp: React.FC = () => {
                   onClick={() => testProvider('ollama')}
                   className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
                 >
-                  測試 Ollama
+                  {tr('測試 Ollama')}
                 </button>
               </div>
             </div>
@@ -724,9 +739,9 @@ export const DashboardApp: React.FC = () => {
           <div className="mx-auto max-w-4xl space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="text-xl font-bold">音訊裝置與 VB-CABLE 雙向口譯精靈</h1>
+                <h1 className="text-xl font-bold">{tr('音訊裝置與 VB-CABLE 雙向口譯精靈')}</h1>
                 <p className="mt-1 text-xs text-slate-400">
-                  Windows 底層採用 WASAPI Process Loopback 排除本引擎自身音訊，耳機播報翻譯時絕不產生回音循環。
+                  {tr('Windows 底層採用 WASAPI Process Loopback 排除本引擎自身音訊，耳機播報翻譯時絕不產生回音循環。')}
                 </p>
               </div>
               <button
@@ -734,7 +749,7 @@ export const DashboardApp: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs hover:bg-white/10"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                重新掃描裝置
+                {tr('重新掃描裝置')}
               </button>
             </div>
 
@@ -744,9 +759,9 @@ export const DashboardApp: React.FC = () => {
                 <div className="flex items-center gap-2.5">
                   <CheckCircle2 className="h-5 w-5 text-emerald-400" />
                   <div>
-                    <div className="font-bold">已偵測到虛擬音源線：{vbCableName}</div>
+                    <div className="font-bold">{tr('已偵測到虛擬音源線：')}{vbCableName}</div>
                     <div className="mt-0.5 text-emerald-300/80">
-                      請在 Zoom / Google Meet / Teams 將「麥克風」選為 <b>CABLE Output (VB-Audio Virtual Cable)</b>，平時關閉代發聲時本 App 會將你的實體麥克風低延遲直通過去。
+                      {tr('請在 Zoom / Google Meet / Teams 將「麥克風」選為')} <b>CABLE Output (VB-Audio Virtual Cable)</b>{tr('，平時關閉代發聲時本 App 會將你的實體麥克風低延遲直通過去。')}
                     </div>
                   </div>
                 </div>
@@ -756,9 +771,9 @@ export const DashboardApp: React.FC = () => {
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
                   <div>
-                    <div className="font-bold">尚未偵測到 VB-CABLE 虛擬音源線</div>
+                    <div className="font-bold">{tr('尚未偵測到 VB-CABLE 虛擬音源線')}</div>
                     <div className="mt-1 text-amber-200/80">
-                      不裝 VB-CABLE 仍可正常使用「雙語字幕」、「AI 回覆建議」、「會後復盤」與「耳機中文口譯」。若需要讓 AI 合成英文語音直接送進會議麥克風，請安裝免費版 VB-CABLE 後按「重新掃描裝置」。
+                      {tr('不裝 VB-CABLE 仍可正常使用「雙語字幕」、「AI 回覆建議」、「會後復盤」與「耳機中文口譯」。若需要讓 AI 合成英文語音直接送進會議麥克風，請安裝免費版 VB-CABLE 後按「重新掃描裝置」。')}
                     </div>
                   </div>
                 </div>
@@ -768,7 +783,7 @@ export const DashboardApp: React.FC = () => {
                   }
                   className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-500/25 px-3 py-2 font-semibold hover:bg-amber-500/40"
                 >
-                  前往 VB-CABLE 官網
+                  {tr('前往 VB-CABLE 官網')}
                   <ExternalLink className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -778,9 +793,9 @@ export const DashboardApp: React.FC = () => {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 rounded-2xl border border-white/10 bg-slate-900/50 p-5 text-xs">
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="font-semibold text-slate-200">接收系統聲音輸入（對方發言）</div>
+                  <div className="font-semibold text-slate-200">{tr('接收系統聲音輸入（對方發言）')}</div>
                   <div className="mt-0.5 text-[11px] text-slate-400">
-                    擷取會議軟體、瀏覽器或影片播放中的聲音進行翻譯。
+                    {tr('擷取會議軟體、瀏覽器或影片播放中的聲音進行翻譯。')}
                   </div>
                 </div>
                 <input
@@ -795,9 +810,9 @@ export const DashboardApp: React.FC = () => {
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="font-semibold text-slate-200">接收實體麥克風輸入（我方語音）</div>
+                  <div className="font-semibold text-slate-200">{tr('接收實體麥克風輸入（我方語音）')}</div>
                   <div className="mt-0.5 text-[11px] text-slate-400">
-                    若目前使用喇叭外放且未戴耳機，可關閉此項只聽字幕以免麥克風收到喇叭回音。
+                    {tr('若目前使用喇叭外放且未戴耳機，可關閉此項只聽字幕以免麥克風收到喇叭回音。')}
                   </div>
                 </div>
                 <input
@@ -815,7 +830,7 @@ export const DashboardApp: React.FC = () => {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 rounded-2xl border border-white/10 bg-slate-900/50 p-5">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                  系統聲音輸入源 (對方音訊擷取方式)
+                  {tr('系統聲音輸入源 (對方音訊擷取方式)')}
                 </label>
                 <select
                   value={config.system_audio_source ?? ''}
@@ -826,12 +841,12 @@ export const DashboardApp: React.FC = () => {
                   }
                   className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                 >
-                  <option value="">WASAPI Process Loopback (自動排除本程式防回音 · 推薦)</option>
+                  <option value="">{tr('WASAPI Process Loopback (自動排除本程式防回音 · 推薦)')}</option>
                   {outputs
                     .filter((d) => !d.is_virtual_cable)
                     .map((d) => (
                       <option key={d.name} value={`device:${d.name}`}>
-                        指定播放裝置 Loopback：{d.name} {d.is_default ? '(預設)' : ''}
+                        {tr('指定播放裝置 Loopback：')}{d.name} {d.is_default ? tr('(預設)') : ''}
                       </option>
                     ))}
                 </select>
@@ -839,7 +854,7 @@ export const DashboardApp: React.FC = () => {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                  實體麥克風輸入源 (你說話)
+                  {tr('實體麥克風輸入源 (你說話)')}
                 </label>
                 <select
                   value={config.mic_device ?? ''}
@@ -848,10 +863,10 @@ export const DashboardApp: React.FC = () => {
                   }
                   className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                 >
-                  <option value="">系統預設麥克風</option>
+                  <option value="">{tr('系統預設麥克風')}</option>
                   {inputs.map((d) => (
                     <option key={d.name} value={d.name}>
-                      {d.name} {d.is_default ? '(預設)' : ''}
+                      {d.name} {d.is_default ? tr('(預設)') : ''}
                     </option>
                   ))}
                 </select>
@@ -859,7 +874,7 @@ export const DashboardApp: React.FC = () => {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                  耳機／喇叭輸出 (下行口譯收聽)
+                  {tr('耳機／喇叭輸出 (下行口譯收聽)')}
                 </label>
                 <select
                   value={config.headphone_device ?? ''}
@@ -868,12 +883,12 @@ export const DashboardApp: React.FC = () => {
                   }
                   className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                 >
-                  <option value="">系統預設輸出裝置</option>
+                  <option value="">{tr('系統預設輸出裝置')}</option>
                   {outputs
                     .filter((d) => !d.is_virtual_cable)
                     .map((d) => (
                       <option key={d.name} value={d.name}>
-                        {d.name} {d.is_default ? '(預設)' : ''}
+                        {d.name} {d.is_default ? tr('(預設)') : ''}
                       </option>
                     ))}
                 </select>
@@ -881,7 +896,7 @@ export const DashboardApp: React.FC = () => {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                  虛擬麥克風寫入端 (上行代發聲)
+                  {tr('虛擬麥克風寫入端 (上行代發聲)')}
                 </label>
                 <select
                   value={config.virtual_mic_device ?? ''}
@@ -890,10 +905,10 @@ export const DashboardApp: React.FC = () => {
                   }
                   className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                 >
-                  <option value="">自動偵測 CABLE Input / BlackHole</option>
+                  <option value="">{tr('自動偵測 CABLE Input / BlackHole')}</option>
                   {outputs.map((d) => (
                     <option key={d.name} value={d.name}>
-                      {d.name} {d.is_virtual_cable ? '★虛擬線' : ''}
+                      {d.name} {d.is_virtual_cable ? tr('★虛擬線') : ''}
                     </option>
                   ))}
                 </select>
@@ -905,13 +920,13 @@ export const DashboardApp: React.FC = () => {
               <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-5 space-y-3">
                 <h3 className="flex items-center gap-2 text-sm font-bold">
                   <Activity className="h-4 w-4 text-emerald-400" />
-                  即時雙軌波形監測
+                  {tr('即時雙軌波形監測')}
                 </h3>
                 <div className="space-y-2 text-xs">
                   <div>
                     <div className="mb-1 flex justify-between text-slate-400">
-                      <span>系統音訊 (對方)</span>
-                      <span>{remoteVad ? '語音偵測中' : '靜音'}</span>
+                      <span>{tr('系統音訊 (對方)')}</span>
+                      <span>{remoteVad ? tr('語音偵測中') : tr('靜音')}</span>
                     </div>
                     <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
                       <div
@@ -922,8 +937,8 @@ export const DashboardApp: React.FC = () => {
                   </div>
                   <div>
                     <div className="mb-1 flex justify-between text-slate-400">
-                      <span>實體麥克風 (我方)</span>
-                      <span>{userVad ? '語音偵測中' : '靜音'}</span>
+                      <span>{tr('實體麥克風 (我方)')}</span>
+                      <span>{userVad ? tr('語音偵測中') : tr('靜音')}</span>
                     </div>
                     <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
                       <div
@@ -937,9 +952,9 @@ export const DashboardApp: React.FC = () => {
                 <div className="pt-2 space-y-2.5 border-t border-white/10 text-xs">
                   <label className="flex items-center justify-between cursor-pointer">
                     <div>
-                      <div>智慧段落識別與完整句合併</div>
+                      <div>{tr('智慧段落識別與完整句合併')}</div>
                       <div className="text-[10px] text-slate-500">
-                        講話中途換氣或語意未完時，自動合併為同一句並重新翻譯
+                        {tr('講話中途換氣或語意未完時，自動合併為同一句並重新翻譯')}
                       </div>
                     </div>
                     <input
@@ -954,15 +969,15 @@ export const DashboardApp: React.FC = () => {
                     />
                   </label>
                   <div>
-                    <div>專有名詞詞彙表</div>
+                    <div>{tr('專有名詞詞彙表')}</div>
                     <div className="mb-1 text-[10px] text-slate-500">
-                      產品名、人名、公司名（每行一個或用逗號分隔）。會提供給語音辨識與翻譯。若辨識常聽錯，可寫成「正確寫法=聽成的寫法1|聽成的寫法2」，例如 Ruruki=Robert Lee|Ruraleaf，辨識後會自動改回正確寫法。修改後請重新開始翻譯才會套用到語音辨識
+                      {tr('產品名、人名、公司名（每行一個或用逗號分隔）。會提供給語音辨識與翻譯。若辨識常聽錯，可寫成「正確寫法=聽成的寫法1|聽成的寫法2」，例如 Ruruki=Robert Lee|Ruraleaf，辨識後會自動改回正確寫法。修改後請重新開始翻譯才會套用到語音辨識')}
                     </div>
                     <textarea
                       key={config.user_glossary}
                       defaultValue={config.user_glossary}
                       rows={3}
-                      placeholder={'例如：\nVeloce\nRuruki=Robert Lee|Ruraleaf'}
+                      placeholder={tr('例如： Veloce Ruruki=Robert Lee|Ruraleaf')}
                       onBlur={(e) => {
                         if (e.target.value !== config.user_glossary) {
                           void handleSavePatch({ user_glossary: e.target.value });
@@ -972,7 +987,7 @@ export const DashboardApp: React.FC = () => {
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-300">VAD 停頓斷句容忍時間</span>
+                    <span className="text-slate-300">{tr('VAD 停頓斷句容忍時間')}</span>
                     <select
                       value={config.vad_silence_ms}
                       onChange={(e) =>
@@ -982,16 +997,16 @@ export const DashboardApp: React.FC = () => {
                       }
                       className="rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1 text-xs"
                     >
-                      <option value={350}>350ms（超極速搶譯）</option>
-                      <option value={500}>500ms（極速流暢推薦）</option>
-                      <option value={850}>850ms（穩健完整句）</option>
+                      <option value={350}>{tr('350ms（超極速搶譯）')}</option>
+                      <option value={500}>{tr('500ms（極速流暢推薦）')}</option>
+                      <option value={850}>{tr('850ms（穩健完整句）')}</option>
                     </select>
                   </div>
                   <label className="flex items-center justify-between cursor-pointer">
                     <div>
-                      <div>多人講者自動分辨（依聲調與音色區分 A/B/C/D）</div>
+                      <div>{tr('多人講者自動分辨（依聲調與音色區分 A/B/C/D）')}</div>
                       <div className="text-[10px] text-slate-500">
-                        若只聽單一講者演講或一對一面試，關閉此項可鎖定單一講者避免誤切
+                        {tr('若只聽單一講者演講或一對一面試，關閉此項可鎖定單一講者避免誤切')}
                       </div>
                     </div>
                     <input
@@ -1006,7 +1021,7 @@ export const DashboardApp: React.FC = () => {
                     />
                   </label>
                   <label className="flex items-center justify-between cursor-pointer">
-                    <span>口譯發聲採按住說話 (Push-to-Talk)</span>
+                    <span>{tr('口譯發聲採按住說話 (Push-to-Talk)')}</span>
                     <input
                       type="checkbox"
                       checked={config.ptt_mode}
@@ -1017,7 +1032,7 @@ export const DashboardApp: React.FC = () => {
                     />
                   </label>
                   <label className="flex items-center justify-between cursor-pointer">
-                    <span>對方發問時自動觸發 AI 回答草稿</span>
+                    <span>{tr('對方發問時自動觸發 AI 回答草稿')}</span>
                     <input
                       type="checkbox"
                       checked={config.auto_copilot_on_question}
@@ -1035,22 +1050,22 @@ export const DashboardApp: React.FC = () => {
               <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-5 space-y-3">
                 <h3 className="flex items-center gap-2 text-sm font-bold">
                   <Volume2 className="h-4 w-4 text-indigo-400" />
-                  雙向語音合成通路測試
+                  {tr('雙向語音合成通路測試')}
                 </h3>
                 <p className="text-xs text-slate-400">
-                  驗證目前選擇的 TTS 供應商與本機音訊輸出通路是否正常。
+                  {tr('驗證目前選擇的 TTS 供應商與本機音訊輸出通路是否正常。')}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={() =>
                       speakTest(
                         'incoming',
-                        '你好，這是耳機即時口譯音訊測試，已排除自身回音。',
+                        tr('你好，這是耳機即時口譯音訊測試，已排除自身回音。'),
                       )
                     }
                     className="rounded-xl bg-violet-600/80 px-3.5 py-2 text-xs font-semibold hover:bg-violet-500"
                   >
-                    測試耳機中文口譯播音
+                    {tr('測試耳機中文口譯播音')}
                   </button>
                   <button
                     onClick={() =>
@@ -1061,12 +1076,12 @@ export const DashboardApp: React.FC = () => {
                     }
                     className="rounded-xl bg-cyan-600/80 px-3.5 py-2 text-xs font-semibold hover:bg-cyan-500"
                   >
-                    測試寫入 VB-CABLE 虛擬麥克風
+                    {tr('測試寫入 VB-CABLE 虛擬麥克風')}
                   </button>
                 </div>
                 {dubbingStatus && (
                   <div className="rounded-lg bg-slate-950 p-2.5 text-xs text-slate-300">
-                    狀態：<b>{dubbingStatus.direction}</b> → {dubbingStatus.state}{' '}
+                    {tr('狀態：')}<b>{dubbingStatus.direction}</b> → {dubbingStatus.state}{' '}
                     {dubbingStatus.text ? `(${dubbingStatus.text})` : ''}
                   </div>
                 )}
@@ -1080,9 +1095,9 @@ export const DashboardApp: React.FC = () => {
           <div className="mx-auto max-w-4xl space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="text-xl font-bold">個人知識庫 (本地向量 RAG)</h1>
+                <h1 className="text-xl font-bold">{tr('個人知識庫 (本地向量 RAG)')}</h1>
                 <p className="mt-1 text-xs text-slate-400">
-                  匯入你的個人履歷、職缺描述 (JD)、專案架構或產品 FAQ；請求 AI 建議時會自動檢索最相關段落。
+                  {tr('匯入你的個人履歷、職缺描述 (JD)、專案架構或產品 FAQ；請求 AI 建議時會自動檢索最相關段落。')}
                 </p>
               </div>
               <button
@@ -1091,26 +1106,26 @@ export const DashboardApp: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
               >
                 <Upload className="h-4 w-4" />
-                {ragBusy ? '索引建置中...' : '匯入文件 (.pdf / .md / .txt)'}
+                {ragBusy ? tr('索引建置中...') : tr('匯入文件 (.pdf / .md / .txt)')}
               </button>
             </div>
 
             {/* Quick Paste Card */}
             <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-5 space-y-3">
               <div className="text-xs font-semibold text-slate-200">
-                快速貼上履歷 / JD 文字片段
+                {tr('快速貼上履歷 / JD 文字片段')}
               </div>
               <input
                 value={ragPasteName}
                 onChange={(e) => setRagPasteName(e.target.value)}
-                placeholder="文件名稱（例如：Senior Backend Resume / Google JD）"
+                placeholder={tr('文件名稱（例如：Senior Backend Resume / Google JD）')}
                 className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
               />
               <textarea
                 rows={4}
                 value={ragPasteText}
                 onChange={(e) => setRagPasteText(e.target.value)}
-                placeholder="貼上履歷重點、STAR 專案案例、公司產品細節..."
+                placeholder={tr('貼上履歷重點、STAR 專案案例、公司產品細節...')}
                 className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
               />
               <button
@@ -1118,15 +1133,15 @@ export const DashboardApp: React.FC = () => {
                 disabled={ragBusy || !ragPasteName.trim() || !ragPasteText.trim()}
                 className="rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-4 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
               >
-                儲存並建置 RAG 向量
+                {tr('儲存並建置 RAG 向量')}
               </button>
             </div>
 
             {/* Document List */}
             <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-5 space-y-3">
-              <h3 className="text-sm font-bold">已建立索引的文件 ({ragDocs.length})</h3>
+              <h3 className="text-sm font-bold">{tr('已建立索引的文件 (')}{ragDocs.length})</h3>
               {ragDocs.length === 0 ? (
-                <p className="text-xs text-slate-500">尚未匯入任何參考文件。</p>
+                <p className="text-xs text-slate-500">{tr('尚未匯入任何參考文件。')}</p>
               ) : (
                 <div className="space-y-2">
                   {ragDocs.map((doc) => (
@@ -1139,7 +1154,7 @@ export const DashboardApp: React.FC = () => {
                         <div>
                           <div className="font-semibold text-slate-200">{doc.name}</div>
                           <div className="text-[11px] text-slate-500">
-                            {doc.chunk_count} 個語意切片 · 索引模式：{doc.embedding_mode}
+                            {doc.chunk_count} {tr('個語意切片 · 索引模式：')}{doc.embedding_mode}
                           </div>
                         </div>
                       </div>
@@ -1164,7 +1179,7 @@ export const DashboardApp: React.FC = () => {
                 <input
                   value={ragQuery}
                   onChange={(e) => setRagQuery(e.target.value)}
-                  placeholder="測試語意檢索（例如：Tell me about a high-concurrency system you built）"
+                  placeholder={tr('測試語意檢索（例如：Tell me about a high-concurrency system you built）')}
                   className="flex-1 rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs"
                 />
                 <button
@@ -1174,7 +1189,7 @@ export const DashboardApp: React.FC = () => {
                   className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20"
                 >
                   <Search className="h-3.5 w-3.5" />
-                  檢索測試
+                  {tr('檢索測試')}
                 </button>
               </div>
               {ragResults.map((r, idx) => (
@@ -1184,7 +1199,7 @@ export const DashboardApp: React.FC = () => {
                 >
                   <div className="mb-1 flex justify-between text-[10px] text-indigo-300">
                     <span>{r.document_name}</span>
-                    <span>相似度：{r.score.toFixed(3)}</span>
+                    <span>{tr('相似度：')}{r.score.toFixed(3)}</span>
                   </div>
                   <div className="text-slate-300">{r.content}</div>
                 </div>
@@ -1198,17 +1213,17 @@ export const DashboardApp: React.FC = () => {
           <div className="grid h-full grid-cols-1 gap-5 lg:grid-cols-3">
             <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-4 space-y-3 overflow-y-auto">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold">歷史會議紀錄</h2>
+                <h2 className="text-sm font-bold">{tr('歷史會議紀錄')}</h2>
                 <button
                   onClick={() => void loadMeetings()}
                   className="text-xs text-slate-400 hover:text-white"
                 >
-                  重整
+                  {tr('重整')}
                 </button>
               </div>
               {meetings.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  尚無會議紀錄。開始一場會議翻譯後會自動存檔。
+                  {tr('尚無會議紀錄。開始一場會議翻譯後會自動存檔。')}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1243,8 +1258,8 @@ export const DashboardApp: React.FC = () => {
                         </button>
                       </div>
                       <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>{m.utterance_count} 句發言</span>
-                        <span>{m.has_review ? '已生成復盤' : '未復盤'}</span>
+                        <span>{m.utterance_count} {tr('句發言')}</span>
+                        <span>{m.has_review ? tr('已生成復盤') : tr('未復盤')}</span>
                       </div>
                     </div>
                   ))}
@@ -1255,7 +1270,7 @@ export const DashboardApp: React.FC = () => {
             <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-slate-900/50 p-5 overflow-y-auto space-y-5">
               {!selectedMeeting ? (
                 <div className="flex h-full items-center justify-center text-xs text-slate-500">
-                  選擇左側會議以檢視雙軌逐字稿與 AI 口說復盤報告
+                  {tr('選擇左側會議以檢視雙軌逐字稿與 AI 口說復盤報告')}
                 </div>
               ) : (
                 <>
@@ -1265,7 +1280,7 @@ export const DashboardApp: React.FC = () => {
                         {selectedMeeting.meeting.title}
                       </h2>
                       <p className="text-[11px] text-slate-400">
-                        共 {selectedMeeting.utterances.length} 則紀錄
+                        {tr('共')} {selectedMeeting.utterances.length} {tr('則紀錄')}
                       </p>
                     </div>
                     <div className="flex gap-2">
@@ -1278,10 +1293,10 @@ export const DashboardApp: React.FC = () => {
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                         {reviewLoading
-                          ? 'AI 整理中...'
+                          ? tr('AI 整理中...')
                           : config.copilot_mode === 'meeting'
-                            ? '生成會議紀錄'
-                            : '生成面試復盤'}
+                            ? tr('生成會議紀錄')
+                            : tr('生成面試復盤')}
                       </button>
                       <button
                         onClick={() =>
@@ -1292,7 +1307,7 @@ export const DashboardApp: React.FC = () => {
                         className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold hover:bg-white/10"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        匯出 Markdown
+                        {tr('匯出 Markdown')}
                       </button>
                     </div>
                   </div>
@@ -1307,7 +1322,7 @@ export const DashboardApp: React.FC = () => {
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                         <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs space-y-1">
-                          <div className="font-bold text-indigo-300">會議重點摘要 (繁中)</div>
+                          <div className="font-bold text-indigo-300">{tr('會議重點摘要 (繁中)')}</div>
                           <p className="leading-relaxed text-slate-200">
                             {selectedMeeting.review.summary_zh}
                           </p>
@@ -1322,7 +1337,7 @@ export const DashboardApp: React.FC = () => {
 
                       {(selectedMeeting.review.key_points?.length ?? 0) > 0 && (
                         <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
-                          <div className="mb-2 font-bold text-sky-300">討論重點</div>
+                          <div className="mb-2 font-bold text-sky-300">{tr('討論重點')}</div>
                           <ul className="list-disc pl-5 space-y-1 text-slate-200">
                             {selectedMeeting.review.key_points!.map((a, i) => (
                               <li key={i}>{a}</li>
@@ -1333,7 +1348,7 @@ export const DashboardApp: React.FC = () => {
 
                       {(selectedMeeting.review.decisions?.length ?? 0) > 0 && (
                         <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
-                          <div className="mb-2 font-bold text-violet-300">決議事項</div>
+                          <div className="mb-2 font-bold text-violet-300">{tr('決議事項')}</div>
                           <ul className="list-disc pl-5 space-y-1 text-slate-200">
                             {selectedMeeting.review.decisions!.map((a, i) => (
                               <li key={i}>{a}</li>
@@ -1355,7 +1370,7 @@ export const DashboardApp: React.FC = () => {
 
                       {(selectedMeeting.review.open_questions?.length ?? 0) > 0 && (
                         <div className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
-                          <div className="mb-2 font-bold text-amber-300">待釐清事項</div>
+                          <div className="mb-2 font-bold text-amber-300">{tr('待釐清事項')}</div>
                           <ul className="list-disc pl-5 space-y-1 text-slate-200">
                             {selectedMeeting.review.open_questions!.map((a, i) => (
                               <li key={i}>{a}</li>
@@ -1366,7 +1381,7 @@ export const DashboardApp: React.FC = () => {
 
                       {selectedMeeting.review.minutes_md && (
                         <details className="rounded-xl border border-white/10 bg-slate-950/70 p-3.5 text-xs">
-                          <summary className="cursor-pointer font-bold text-indigo-300">結構化會議紀錄</summary>
+                          <summary className="cursor-pointer font-bold text-indigo-300">{tr('結構化會議紀錄')}</summary>
                           <pre className="mt-2 whitespace-pre-wrap font-sans leading-relaxed text-slate-200">
                             {selectedMeeting.review.minutes_md}
                           </pre>
@@ -1376,7 +1391,7 @@ export const DashboardApp: React.FC = () => {
                       {selectedMeeting.review.speaking_review.length > 0 && (
                         <div className="space-y-2">
                           <div className="text-xs font-bold text-amber-300">
-                            我方發言逐句口說復盤（文法修正與道地改寫）
+                            {tr('我方發言逐句口說復盤（文法修正與道地改寫）')}
                           </div>
                           {selectedMeeting.review.speaking_review.map((item, i) => (
                             <div
@@ -1384,15 +1399,15 @@ export const DashboardApp: React.FC = () => {
                               className="rounded-xl border border-white/10 bg-slate-950/70 p-3 text-xs space-y-1"
                             >
                               <div>
-                                <span className="text-slate-500">原句：</span>
+                                <span className="text-slate-500">{tr('原句：')}</span>
                                 <span className="text-slate-300">{item.original}</span>
                               </div>
                               <div>
-                                <span className="text-emerald-400">文法修正：</span>
+                                <span className="text-emerald-400">{tr('文法修正：')}</span>
                                 <span className="text-emerald-200">{item.corrected}</span>
                               </div>
                               <div>
-                                <span className="text-cyan-400">道地職場表達：</span>
+                                <span className="text-cyan-400">{tr('道地職場表達：')}</span>
                                 <span className="font-medium text-cyan-200">
                                   {item.natural_business}
                                 </span>
@@ -1409,7 +1424,7 @@ export const DashboardApp: React.FC = () => {
 
                   {/* Utterance List */}
                   <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-300">完整雙軌逐字稿</div>
+                    <div className="text-xs font-bold text-slate-300">{tr('完整雙軌逐字稿')}</div>
                     {selectedMeeting.utterances.map((u) => {
                       const style = getSpeakerStyle(u.speaker, u.speaker_label);
                       return (

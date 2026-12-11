@@ -1,3 +1,4 @@
+import { t as tr } from './i18n';
 export interface EngineConfig {
   source_lang: string;
   target_lang: string;
@@ -181,16 +182,22 @@ export interface LanguageOption {
 
 export const INPUT_LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'auto', label: '自動偵測 (Auto)' },
-  { code: 'en', label: '英文 (English)' },
-  { code: 'zh-TW', label: '繁體中文 (zh-TW)' },
-  { code: 'zh-CN', label: '簡體中文 (zh-CN)' },
-  { code: 'ja', label: '日文 (日本語)' },
-  { code: 'ko', label: '韓文 (한국어)' },
-  { code: 'es', label: '西班牙文 (Español)' },
-  { code: 'fr', label: '法文 (Français)' },
-  { code: 'de', label: '德文 (Deutsch)' },
-  { code: 'vi', label: '越南文 (Tiếng Việt)' },
-  { code: 'th', label: '泰文 (ไทย)' },
+  { code: 'en', label: 'English' },
+  { code: 'zh-TW', label: '繁體中文' },
+  { code: 'zh-CN', label: '简体中文' },
+  { code: 'ja', label: '日本語' },
+  { code: 'ko', label: '한국어' },
+  { code: 'es', label: 'Español' },
+  { code: 'fr', label: 'Français' },
+  { code: 'de', label: 'Deutsch' },
+  { code: 'vi', label: 'Tiếng Việt' },
+  { code: 'th', label: 'ไทย' },
+  { code: 'pt', label: 'Português' },
+  { code: 'it', label: 'Italiano' },
+  { code: 'ru', label: 'Русский' },
+  { code: 'id', label: 'Bahasa Indonesia' },
+  { code: 'hi', label: 'हिन्दी' },
+  { code: 'ar', label: 'العربية' },
 ];
 
 export const TARGET_LANGUAGE_OPTIONS: LanguageOption[] = INPUT_LANGUAGE_OPTIONS.filter(
@@ -209,7 +216,7 @@ export function getSpeakerStyle(
 ): SpeakerStyle {
   if (speaker === 'user') {
     return {
-      label: '我方 Me',
+      label: tr('我方 Me'),
       boxClass: 'border-cyan-500/25 bg-cyan-950/25',
       badgeClass: 'text-cyan-300',
     };
@@ -218,25 +225,25 @@ export function getSpeakerStyle(
   switch (tag) {
     case 'B':
       return {
-        label: '講者 B',
+        label: tr('講者 {0}', ['B']),
         boxClass: 'border-amber-500/25 bg-amber-950/25',
         badgeClass: 'text-amber-300',
       };
     case 'C':
       return {
-        label: '講者 C',
+        label: tr('講者 {0}', ['C']),
         boxClass: 'border-violet-500/25 bg-violet-950/25',
         badgeClass: 'text-violet-300',
       };
     case 'D':
       return {
-        label: '講者 D',
+        label: tr('講者 {0}', ['D']),
         boxClass: 'border-rose-500/25 bg-rose-950/25',
         badgeClass: 'text-rose-300',
       };
     default:
       return {
-        label: tag === 'A' ? '講者 A' : `講者 ${tag}`,
+        label: tr('講者 {0}', [tag]),
         boxClass: 'border-emerald-500/25 bg-emerald-950/25',
         badgeClass: 'text-emerald-300',
       };
