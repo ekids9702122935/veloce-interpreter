@@ -158,7 +158,7 @@ export const DashboardApp: React.FC = () => {
         <div className="mb-6">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Sparkles className="h-4 w-4 text-indigo-400" />
-            AI Meeting Copilot
+            Veloce
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
             <span

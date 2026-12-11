@@ -138,7 +138,7 @@ function createDashboardWindow(): BrowserWindow {
     height: 780,
     minWidth: 900,
     minHeight: 640,
-    title: 'AI Meeting Translator — 主控台與設定',
+    title: 'Veloce — 主控台與設定',
     backgroundColor: '#0b0e14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

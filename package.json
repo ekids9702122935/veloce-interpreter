@@ -2,7 +2,8 @@
   "name": "ai-meeting-translator",
   "version": "0.1.0",
   "private": true,
-  "description": "Real-time cross-border meeting translator, bidirectional voice dubber, and stealth AI copilot (Scheme A: Electron + Pure-Rust GNU Audio Engine)",
+  "description": "Veloce: local-first, bring-your-own-key two-way live interpreter for Windows meetings (Electron app + Rust audio engine)",
+  "license": "Apache-2.0",
   "scripts": {
     "build:engine": "node scripts/run-cargo.mjs build --manifest-path engine/Cargo.toml --target x86_64-pc-windows-gnu",
     "build:engine:release": "node scripts/run-cargo.mjs build --release --manifest-path engine/Cargo.toml --target x86_64-pc-windows-gnu",
