@@ -2175,7 +2175,6 @@ fn spawn_streaming_asr_track(
                 compose_turn_text(committed, interim)
             }
         };
-        let mut turn_consumed_words: usize = 0;
         let mut active_id = Uuid::new_v4().to_string();
         let mut committed_delta = String::new();
         let mut speculative_interim = String::new();
@@ -2405,18 +2404,6 @@ fn spawn_streaming_asr_track(
                     }
                     last_asr_event_at = Instant::now();
                     let cfg = cfg_lock.read().await.clone();
-                    if provider_kind == "assemblyai" && !ev.text.is_empty() && turn_consumed_words > 0 {
-                        // Part of this still-open turn was already committed as its own sentence: drop those words.
-                        ev.text = ev
-                            .text
-                            .split_whitespace()
-                            .skip(turn_consumed_words)
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                    }
-                    if provider_kind == "assemblyai" && ev.is_final {
-                        turn_consumed_words = 0;
-                    }
                     if !ev.text.is_empty() && cfg.user_glossary.contains('=') {
                         // Rewrite the user's "heard as" spellings (Ruruki=Robert Lee|Ruraleaf) to the correct term.
                         ev.text = apply_glossary_aliases(&ev.text, &parse_glossary(&cfg.user_glossary));
@@ -2512,21 +2499,6 @@ fn spawn_streaming_asr_track(
                     } else {
                         "ME".to_string()
                     };
-
-                    // AssemblyAI keeps one long turn open until the speaker pauses; commit completed sentences from the
-                    // partial transcript early so they are not held back (the words are skipped on later partials).
-                    if provider_kind == "assemblyai"
-                        && !ev.is_final
-                        && speculative_interim.chars().count() >= 160
-                    {
-                        if split_completed_sentence_prefix(&speculative_interim).is_some() {
-                            // Promote the whole partial to committed text and let the normal sentence splitter below
-                            // finalize the completed sentence(s); later partials skip all of these words.
-                            turn_consumed_words += speculative_interim.split_whitespace().count();
-                            committed_delta = join_utterance_text(&committed_delta, &speculative_interim);
-                            speculative_interim.clear();
-                        }
-                    }
 
                     // Extract any completed full sentences (>= 60 chars + period, or >= 24 chars + '?') first
                     while let Some((completed_part, remainder)) =

@@ -58,6 +58,8 @@ fn keyterms(glossary: &str) -> Vec<String> {
     out
 }
 
+const FORCE_ENDPOINT_AFTER_MS: u64 = 5000;
+
 fn build_url(model: Option<&str>, terms: &[String], speaker_labels: bool) -> String {
     // Short silence thresholds so a turn ends at natural pauses instead of growing for tens of seconds
     // (the finished, formatted turn is the only thing committed, so long turns mean long delays).
@@ -234,6 +236,13 @@ pub async fn spawn_assemblyai_stream(
         let (mut write, mut read) = ws.split();
         let mut flush_tick = tokio::time::interval(std::time::Duration::from_millis(100));
         let mut input_closed = false;
+        // A continuous speaker never leaves the silence needed to end a turn, so a turn can run for tens of seconds
+        // before its formatted final arrives. When the open turn is already several seconds long and its latest
+        // partial ends on sentence punctuation, ask the server to end the turn now (ForceEndpoint returns the
+        // properly formatted final for exactly the audio heard so far).
+        let mut turn_started: Option<tokio::time::Instant> = None;
+        let mut last_partial_complete = false;
+        let mut last_force = tokio::time::Instant::now();
 
         loop {
             tokio::select! {
@@ -256,6 +265,19 @@ pub async fn spawn_assemblyai_stream(
                     }
                 }
                 _ = flush_tick.tick() => {
+                    if let Some(t0) = turn_started {
+                        if last_partial_complete
+                            && t0.elapsed() >= std::time::Duration::from_millis(FORCE_ENDPOINT_AFTER_MS)
+                            && last_force.elapsed() >= std::time::Duration::from_millis(1500)
+                        {
+                            last_force = tokio::time::Instant::now();
+                            turn_started = None;
+                            last_partial_complete = false;
+                            if write.send(Message::Text("{\"type\":\"ForceEndpoint\"}".into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
                     if pending.len() >= MIN_FLUSH_BYTES {
                         let n = pending.len().min(MAX_SEND_BYTES) & !1;
                         let frame: Vec<u8> = pending.drain(..n).collect();
@@ -266,8 +288,26 @@ pub async fn spawn_assemblyai_stream(
                 }
                 msg = read.next() => {
                     match msg {
-                        Some(Ok(Message::Text(txt))) => match parse_message(&txt) {
-                            AaiParsed::Event(ev) => { let _ = out_tx.send(ev); }
+                        Some(Ok(Message::Text(txt))) => {
+                            if txt.contains("\"Begin\"") {
+                                tracing::info!("AssemblyAI session begin: {}", txt.chars().take(600).collect::<String>());
+                            }
+                            match parse_message(&txt) {
+                            AaiParsed::Event(ev) => {
+                                if ev.is_final {
+                                    turn_started = None;
+                                    last_partial_complete = false;
+                                } else {
+                                    if turn_started.is_none() {
+                                        turn_started = Some(tokio::time::Instant::now());
+                                    }
+                                    last_partial_complete = ev
+                                        .text
+                                        .trim_end()
+                                        .ends_with(|c| matches!(c, '.' | '?' | '!' | '。' | '？' | '！'));
+                                }
+                                let _ = out_tx.send(ev);
+                            }
                             AaiParsed::Error(code, e) => {
                                 tracing::warn!("AssemblyAI error {code}: {e}");
                                 if is_auth_error(code, &e) {
@@ -280,6 +320,7 @@ pub async fn spawn_assemblyai_stream(
                             }
                             AaiParsed::Termination => break,
                             AaiParsed::Ignore => {}
+                            }
                         },
                         Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                         _ => {}
