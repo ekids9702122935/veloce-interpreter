@@ -85,9 +85,9 @@ function formatTimeHHMM(ts: number): string {
   });
 }
 
-// A line still being translated holds the scroll position only this briefly; after that
-// the view follows the newest content again.
-const PENDING_HOLD_MS = 2500;
+// An unfinished line stays in view until its final translation arrives. Safety release only
+// for translations that never complete (failed), so the view cannot freeze forever.
+const PENDING_HOLD_MS = 20000;
 
 const STANCE_OPTIONS: { id: ReplyStance; label: string }[] = [
   { id: 'agree', label: '同意' },
