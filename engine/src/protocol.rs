@@ -64,8 +64,52 @@ pub struct EngineConfig {
     pub outgoing_dubbing_enabled: bool,
     pub incoming_dubbing_enabled: bool,
     pub ptt_mode: bool,
+
+    /// What happens to the user's real voice while dubbing is on: "replace" | "duck" | "mix".
+    #[serde(default = "default_original_mode")]
+    pub outgoing_original_mode: String,
+    /// Also play the user's own translated voice in the headphones.
+    #[serde(default)]
+    pub self_monitor_enabled: bool,
+    #[serde(default = "default_monitor_volume")]
+    pub self_monitor_volume: f32,
+    /// Say a short "AI interpreter" notice into the meeting when outgoing dubbing starts.
+    #[serde(default = "default_true")]
+    pub disclosure_enabled: bool,
+    /// Custom disclosure sentence (spoken in the outgoing language). Empty = built-in text.
+    #[serde(default)]
+    pub disclosure_text: String,
+    /// Second TTS provider tried when the main one fails ("" = none).
+    #[serde(default)]
+    pub tts_fallback_provider: String,
+    /// If TTS fails entirely, let the user's own voice through for a while instead of silence.
+    #[serde(default = "default_true")]
+    pub dub_fallback_original: bool,
+    /// Translated audio waiting longer than this is played faster / old items are dropped.
+    #[serde(default = "default_dub_backlog_ms")]
+    pub dub_max_backlog_ms: u64,
+    /// Give up on a TTS request that produces no audio within this time.
+    #[serde(default = "default_dub_timeout_ms")]
+    pub dub_first_audio_timeout_ms: u64,
+
     pub auto_copilot_on_question: bool,
     pub copilot_mode: String, // "interview" | "meeting"
+}
+
+fn default_original_mode() -> String {
+    "replace".into()
+}
+
+fn default_monitor_volume() -> f32 {
+    0.6
+}
+
+fn default_dub_backlog_ms() -> u64 {
+    6000
+}
+
+fn default_dub_timeout_ms() -> u64 {
+    4000
 }
 
 fn default_true() -> bool {
@@ -126,6 +170,15 @@ impl EngineConfig {
             outgoing_dubbing_enabled: false,
             incoming_dubbing_enabled: false,
             ptt_mode: false,
+            outgoing_original_mode: default_original_mode(),
+            self_monitor_enabled: false,
+            self_monitor_volume: default_monitor_volume(),
+            disclosure_enabled: true,
+            disclosure_text: String::new(),
+            tts_fallback_provider: String::new(),
+            dub_fallback_original: true,
+            dub_max_backlog_ms: default_dub_backlog_ms(),
+            dub_first_audio_timeout_ms: default_dub_timeout_ms(),
             auto_copilot_on_question: true,
             copilot_mode: "interview".into(),
         }
@@ -249,6 +302,10 @@ pub enum ClientCommand {
         direction: String, // "incoming" (headphones) | "outgoing" (virtual mic)
         text: String,
     },
+    /// Interrupt: drop everything queued for the virtual mic and the headphones.
+    ClearDubbing,
+    /// Play a tone into the virtual mic and listen on its capture side to prove the route works.
+    TestVirtualMic,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -307,8 +364,34 @@ pub enum EngineEvent {
     },
     DubbingStatus {
         direction: String,
-        state: String, // "synthesizing" | "playing" | "idle" | "error"
+        state: String, // "synthesizing" | "playing" | "idle" | "error" | "fallback_original" | "dropped" | "cleared"
         text: Option<String>,
+    },
+    VirtualMicStatus {
+        active: bool,
+        device: Option<String>,
+        /// "ok" | "not_found" | "error"
+        code: String,
+        detail: Option<String>,
+    },
+    DubbingLatency {
+        direction: String,
+        /// Time from the end of the speech to the first translated audio sample queued.
+        speech_to_audio_ms: Option<u64>,
+        /// Time from the translation being ready to the first audio sample.
+        tts_first_audio_ms: u64,
+        /// Translated audio still waiting to be played.
+        backlog_ms: u64,
+        provider: String,
+    },
+    VirtualMicTestResult {
+        ok: bool,
+        device: Option<String>,
+        paired_input: Option<String>,
+        peak: f32,
+        /// "ok" | "silent" | "no_pair" | "no_device" | "error"
+        code: String,
+        detail: Option<String>,
     },
     ProviderTestResult {
         provider: String,

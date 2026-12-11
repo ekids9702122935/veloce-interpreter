@@ -21,6 +21,7 @@ pub async fn test_connection(http: &reqwest::Client, api_key: &str) -> Result<St
     Ok("Cartesia Sonic API key verified".into())
 }
 
+#[allow(dead_code)]
 pub async fn synthesize_tts(
     http: &reqwest::Client,
     api_key: &str,

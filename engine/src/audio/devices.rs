@@ -6,9 +6,15 @@ use crate::protocol::AudioDeviceInfo;
 pub fn is_virtual_cable_name(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower.contains("cable input")
+        || lower.contains("cable-a input")
+        || lower.contains("cable-b input")
         || lower.contains("vb-audio")
         || lower.contains("blackhole")
         || lower.contains("voicemeeter")
+        || lower.contains("virtual audio")
+        || lower.contains("virtual-audio")
+        || lower.contains("virtual speaker")
+        || lower.contains("virtual cable")
 }
 
 pub fn enumerate_devices() -> Result<(Vec<AudioDeviceInfo>, Vec<AudioDeviceInfo>, Option<String>)> {
@@ -108,4 +114,22 @@ pub fn find_virtual_mic_output(preferred: Option<&str>) -> Option<cpal::Device> 
         }
     }
     None
+}
+
+/// The capture-side twin of a virtual cable's playback endpoint, e.g.
+/// "CABLE Input (VB-Audio Virtual Cable)" -> "CABLE Output (VB-Audio Virtual Cable)".
+/// Used to verify that audio written to the virtual mic really comes out the other end.
+pub fn find_paired_capture_device(output_name: &str) -> Option<cpal::Device> {
+    let wanted = output_name.replace("Input", "Output").replace("input", "output");
+    if wanted == output_name {
+        return None;
+    }
+    let wanted_lower = wanted.to_lowercase();
+    let host = cpal::default_host();
+    host.input_devices().ok()?.find(|d| {
+        d.name()
+            .ok()
+            .map(|n| n.to_lowercase() == wanted_lower)
+            .unwrap_or(false)
+    })
 }

@@ -19,8 +19,9 @@ use crate::audio::{
     },
     loopback_win::LoopbackCapture,
     mic_capture::ThreadedMicCapture,
-    output_mixer::{HeadphonePlayer, VirtualMicMixer},
+    output_mixer::{HeadphonePlayer, OriginalMode, VirtualMicMixer},
 };
+use crate::pipeline::dubbing::{self, DubSink, DubbingQueue};
 use crate::protocol::{EngineConfig, EngineEvent, TranscriptEntry};
 use crate::providers::{
     assemblyai::spawn_assemblyai_stream,
@@ -28,7 +29,7 @@ use crate::providers::{
     detect_utterance_intent, apply_glossary_aliases, extract_glossary_terms, merge_glossaries, parse_glossary,
     gemini_live::{is_asr_stutter_gibberish, spawn_gemini_live_stream},
     generate_incremental_summary, looks_incomplete, refine_coherent_merge, starts_as_continuation,
-    stream_transcribe_and_translate_segment, stream_translate_text_with_options, synthesize_tts,
+    stream_transcribe_and_translate_segment, stream_translate_text_with_options,
     StreamingAsrEvent,
 };
 
@@ -121,6 +122,9 @@ pub struct SessionHandle {
     pub vad_silence_ms: Arc<AtomicU64>,
     pub virtual_mic: Option<Arc<VirtualMicMixer>>,
     pub headphone_player: Option<Arc<HeadphonePlayer>>,
+    pub incoming_q: Option<Arc<DubbingQueue>>,
+    pub outgoing_q: Option<Arc<DubbingQueue>>,
+    announced: AtomicBool,
     _loopback: Option<LoopbackCapture>,
     _mic: Option<ThreadedMicCapture>,
 }
@@ -128,9 +132,36 @@ pub struct SessionHandle {
 impl SessionHandle {
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Relaxed);
-        if let Some(hp) = &self.headphone_player {
+        self.clear_dubbing();
+    }
+
+    /// Interrupt all queued and playing translated voice.
+    pub fn clear_dubbing(&self) {
+        if let Some(q) = &self.incoming_q {
+            q.clear();
+        } else if let Some(hp) = &self.headphone_player {
             hp.clear();
         }
+        if let Some(q) = &self.outgoing_q {
+            q.clear();
+        }
+    }
+
+    /// Speak the "AI interpreter" notice once per session when outgoing dubbing is on.
+    pub fn maybe_announce(&self, cfg: &EngineConfig) {
+        if !(cfg.outgoing_dubbing_enabled && cfg.disclosure_enabled && cfg.capture_mic_enabled) {
+            return;
+        }
+        let Some(q) = &self.outgoing_q else { return };
+        if self.announced.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        q.push(
+            &dubbing::disclosure_text(cfg),
+            &cfg.outgoing_target_lang,
+            cfg,
+            None,
+        );
     }
 
     pub fn update_runtime_config(&self, cfg: &EngineConfig, ptt_active: bool) {
@@ -145,7 +176,9 @@ impl SessionHandle {
                 && cfg.capture_mic_enabled
                 && (!cfg.ptt_mode || ptt_active);
             vm.set_dubbing_active(active);
+            vm.set_original_mode(OriginalMode::parse(&cfg.outgoing_original_mode));
         }
+        self.maybe_announce(cfg);
     }
 }
 
@@ -307,10 +340,24 @@ pub fn start_session(
                 && cfg.capture_mic_enabled
                 && (!cfg.ptt_mode || ptt_active.load(Ordering::Relaxed));
             mixer.set_dubbing_active(active);
+            mixer.set_original_mode(OriginalMode::parse(&cfg.outgoing_original_mode));
+            let _ = events_tx.send(EngineEvent::VirtualMicStatus {
+                active: true,
+                device: Some(mixer.device_name.clone()),
+                code: "ok".into(),
+                detail: None,
+            });
             Some(Arc::new(mixer))
         }
         Err(e) => {
             tracing::info!("VirtualMicMixer not active ({e}) — continuing without virtual mic");
+            let not_found = e.to_string().contains("No virtual microphone");
+            let _ = events_tx.send(EngineEvent::VirtualMicStatus {
+                active: false,
+                device: None,
+                code: if not_found { "not_found" } else { "error" }.into(),
+                detail: Some(e.to_string()),
+            });
             None
         }
     };
@@ -325,6 +372,26 @@ pub fn start_session(
             None
         }
     };
+
+    let incoming_q = headphone_player.as_ref().map(|hp| {
+        DubbingQueue::spawn(
+            "incoming",
+            DubSink::Headphones(hp.clone()),
+            http.clone(),
+            events_tx.clone(),
+        )
+    });
+    let outgoing_q = virtual_mic.as_ref().map(|vm| {
+        DubbingQueue::spawn(
+            "outgoing",
+            DubSink::VirtualMic {
+                mixer: vm.clone(),
+                monitor: headphone_player.clone(),
+            },
+            http.clone(),
+            events_tx.clone(),
+        )
+    });
 
     let (loopback, sys_rate, loopback_mode) =
         match LoopbackCapture::start(sys_prod, cfg.system_audio_source.clone()) {
@@ -409,8 +476,8 @@ pub fn start_session(
         live_ctx_lock.clone(),
         http.clone(),
         events_tx.clone(),
-        headphone_player.clone(),
-        virtual_mic.clone(),
+        incoming_q.clone(),
+        outgoing_q.clone(),
         ptt_active.clone(),
     );
 
@@ -423,8 +490,8 @@ pub fn start_session(
         live_ctx_lock.clone(),
         http.clone(),
         events_tx.clone(),
-        headphone_player.clone(),
-        virtual_mic.clone(),
+        incoming_q.clone(),
+        outgoing_q.clone(),
         ptt_active.clone(),
     );
 
@@ -472,8 +539,8 @@ pub fn start_session(
                 live_ctx_lock.clone(),
                 http.clone(),
                 events_tx.clone(),
-                headphone_player.clone(),
-                virtual_mic.clone(),
+                incoming_q.clone(),
+                outgoing_q.clone(),
                 ptt_active.clone(),
                 stop_flag.clone(),
             );
@@ -503,8 +570,8 @@ pub fn start_session(
                 live_ctx_lock.clone(),
                 http.clone(),
                 events_tx.clone(),
-                headphone_player.clone(),
-                virtual_mic.clone(),
+                incoming_q.clone(),
+                outgoing_q.clone(),
                 ptt_active.clone(),
                 stop_flag.clone(),
             );
@@ -550,8 +617,8 @@ pub fn start_session(
                 live_ctx_lock.clone(),
                 http.clone(),
                 events_tx.clone(),
-                headphone_player.clone(),
-                virtual_mic.clone(),
+                incoming_q.clone(),
+                outgoing_q.clone(),
                 ptt_active.clone(),
                 stop_flag.clone(),
             );
@@ -588,8 +655,8 @@ pub fn start_session(
                 live_ctx_lock.clone(),
                 http.clone(),
                 events_tx.clone(),
-                headphone_player.clone(),
-                virtual_mic.clone(),
+                incoming_q.clone(),
+                outgoing_q.clone(),
                 ptt_active.clone(),
                 stop_flag.clone(),
             );
@@ -643,8 +710,8 @@ pub fn start_session(
                 live_ctx_lock.clone(),
                 http.clone(),
                 events_tx.clone(),
-                headphone_player.clone(),
-                virtual_mic.clone(),
+                incoming_q.clone(),
+                outgoing_q.clone(),
                 ptt_active.clone(),
                 stop_flag.clone(),
             );
@@ -688,8 +755,8 @@ pub fn start_session(
                 live_ctx_lock.clone(),
                 http.clone(),
                 events_tx.clone(),
-                headphone_player.clone(),
-                virtual_mic.clone(),
+                incoming_q.clone(),
+                outgoing_q.clone(),
                 ptt_active.clone(),
                 stop_flag.clone(),
             );
@@ -969,16 +1036,21 @@ pub fn start_session(
             })?;
     }
 
-    Ok(SessionHandle {
+    let handle = SessionHandle {
         stop_flag,
         capture_system_enabled,
         capture_mic_enabled,
         vad_silence_ms,
         virtual_mic,
         headphone_player,
+        incoming_q,
+        outgoing_q,
+        announced: AtomicBool::new(false),
         _loopback: loopback,
         _mic: mic,
-    })
+    };
+    handle.maybe_announce(&cfg);
+    Ok(handle)
 }
 
 fn turn_id_for_index(base_id: &str, idx: usize) -> String {
@@ -999,8 +1071,8 @@ fn spawn_segment_speaker_worker(
     live_ctx_lock: Arc<RwLock<LiveContextState>>,
     http: reqwest::Client,
     events_tx: broadcast::Sender<EngineEvent>,
-    hp: Option<Arc<HeadphonePlayer>>,
-    vm: Option<Arc<VirtualMicMixer>>,
+    hp: Option<Arc<DubbingQueue>>,
+    vm: Option<Arc<DubbingQueue>>,
     ptt: Arc<AtomicBool>,
 ) -> SpeakerSegmentDispatch {
     let (final_tx, mut final_rx) = mpsc::unbounded_channel::<(Vec<i16>, bool, Instant)>();
@@ -1265,7 +1337,7 @@ fn spawn_segment_speaker_worker(
                                     speaker,
                                     &turn.translated,
                                     &current_cfg,
-                                    &http,
+                                    Some(captured_at),
                                     &events_tx,
                                     &hp,
                                     &vm,
@@ -1846,8 +1918,8 @@ fn spawn_streaming_asr_track(
     live_ctx_lock: Arc<RwLock<LiveContextState>>,
     http: reqwest::Client,
     events_tx: broadcast::Sender<EngineEvent>,
-    hp: Option<Arc<HeadphonePlayer>>,
-    vm: Option<Arc<VirtualMicMixer>>,
+    hp: Option<Arc<DubbingQueue>>,
+    vm: Option<Arc<DubbingQueue>>,
     ptt: Arc<AtomicBool>,
     stop_flag: Arc<AtomicBool>,
 ) {
@@ -2144,7 +2216,7 @@ fn spawn_streaming_asr_track(
                         speaker,
                         &translated,
                         &cfg,
-                        &http_task,
+                        Some(job.last_asr_at),
                         &events_task,
                         &hp_task,
                         &vm_task,
@@ -2769,87 +2841,33 @@ mod tests {
     }
 }
 
+/// Hands a finished translation to the ordered dubbing queue of the right direction.
 #[allow(clippy::too_many_arguments)]
 async fn maybe_dispatch_tts(
     speaker: &str,
     translated_text: &str,
     cfg: &EngineConfig,
-    http: &reqwest::Client,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    hp: &Option<Arc<HeadphonePlayer>>,
-    vm: &Option<Arc<VirtualMicMixer>>,
+    speech_end: Option<Instant>,
+    _events_tx: &broadcast::Sender<EngineEvent>,
+    incoming: &Option<Arc<DubbingQueue>>,
+    outgoing: &Option<Arc<DubbingQueue>>,
     ptt: &Arc<AtomicBool>,
 ) {
     if translated_text.trim().is_empty() {
         return;
     }
     if speaker == "remote" && cfg.incoming_dubbing_enabled {
-        if let Some(player) = hp {
-            let http = http.clone();
-            let cfg = cfg.clone();
-            let text = translated_text.to_string();
-            let events = events_tx.clone();
-            let player = player.clone();
-            tokio::spawn(async move {
-                let _ = events.send(EngineEvent::DubbingStatus {
-                    direction: "incoming".into(),
-                    state: "synthesizing".into(),
-                    text: Some(text.clone()),
-                });
-                match synthesize_tts(&http, &cfg, &text, &cfg.target_lang).await {
-                    Ok(audio) if !audio.pcm16.is_empty() => {
-                        let _ = events.send(EngineEvent::DubbingStatus {
-                            direction: "incoming".into(),
-                            state: "playing".into(),
-                            text: Some(text),
-                        });
-                        player.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
-                    }
-                    Ok(_) => {}
-                    Err(e) => {
-                        let _ = events.send(EngineEvent::DubbingStatus {
-                            direction: "incoming".into(),
-                            state: "error".into(),
-                            text: Some(e.to_string()),
-                        });
-                    }
-                }
-            });
+        if let Some(q) = incoming {
+            q.push(translated_text, &cfg.target_lang, cfg, speech_end);
         }
     } else if speaker == "user" && cfg.outgoing_dubbing_enabled {
-        let ptt_ok = !cfg.ptt_mode || ptt.load(Ordering::Relaxed);
+        // Speech said while the key was held is still translated a moment after it is released.
+        let ptt_ok = !cfg.ptt_mode
+            || ptt.load(Ordering::Relaxed)
+            || dubbing::ptt_recently_released(2500);
         if ptt_ok {
-            if let Some(mixer) = vm {
-                let http = http.clone();
-                let cfg = cfg.clone();
-                let text = translated_text.to_string();
-                let events = events_tx.clone();
-                let mixer = mixer.clone();
-                tokio::spawn(async move {
-                    let _ = events.send(EngineEvent::DubbingStatus {
-                        direction: "outgoing".into(),
-                        state: "synthesizing".into(),
-                        text: Some(text.clone()),
-                    });
-                    match synthesize_tts(&http, &cfg, &text, &cfg.outgoing_target_lang).await {
-                        Ok(audio) if !audio.pcm16.is_empty() => {
-                            let _ = events.send(EngineEvent::DubbingStatus {
-                                direction: "outgoing".into(),
-                                state: "playing".into(),
-                                text: Some(text),
-                            });
-                            mixer.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
-                        }
-                        Ok(_) => {}
-                        Err(e) => {
-                            let _ = events.send(EngineEvent::DubbingStatus {
-                                direction: "outgoing".into(),
-                                state: "error".into(),
-                                text: Some(e.to_string()),
-                            });
-                        }
-                    }
-                });
+            if let Some(q) = outgoing {
+                q.push(translated_text, &cfg.outgoing_target_lang, cfg, speech_end);
             }
         }
     }

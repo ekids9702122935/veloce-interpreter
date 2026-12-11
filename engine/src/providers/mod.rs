@@ -4,6 +4,7 @@ pub mod deepgram;
 pub mod gemini;
 pub mod gemini_live;
 pub mod openai_compat;
+pub mod tts_stream;
 
 use anyhow::{anyhow, Result};
 use tokio::sync::mpsc;
@@ -462,6 +463,7 @@ where
     }
 }
 
+#[allow(dead_code)]
 pub async fn synthesize_tts(
     http: &reqwest::Client,
     cfg: &EngineConfig,

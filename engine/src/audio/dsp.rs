@@ -64,6 +64,7 @@ impl Resampler16k {
     }
 }
 
+#[allow(dead_code)]
 pub fn resample_pcm16_to_f32(pcm: &[i16], src_rate: u32, dst_rate: u32) -> Vec<f32> {
     if pcm.is_empty() {
         return Vec::new();

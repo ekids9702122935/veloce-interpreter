@@ -22,12 +22,13 @@ use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use crate::audio::{
     devices::enumerate_devices,
-    output_mixer::{HeadphonePlayer, VirtualMicMixer},
+    output_mixer::{HeadphonePlayer, OriginalMode, VirtualMicMixer},
 };
+use crate::pipeline::dubbing::{self, DubSink, DubbingQueue};
 use crate::pipeline::session::{start_session, LiveContextState, SessionHandle};
 use crate::protocol::{ClientCommand, EngineConfig, EngineEvent, TranscriptEntry};
 use crate::providers::{
-    generate_meeting_review, run_copilot_stream, synthesize_tts, test_provider,
+    generate_meeting_review, run_copilot_stream, test_provider,
 };
 use chrono::Utc;
 
@@ -203,9 +204,16 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
         }
         ClientCommand::SetPtt { active } => {
             state.ptt_active.store(active, Ordering::Relaxed);
+            dubbing::note_ptt(active);
             let cfg = state.config.read().await.clone();
             if let Some(sess) = state.session.lock().await.as_ref() {
                 sess.update_runtime_config(&cfg, active);
+                if !active && cfg.ptt_mode {
+                    // Keep the original voice muted while the last sentence is still being translated.
+                    if let Some(vm) = &sess.virtual_mic {
+                        vm.hold_dubbing(2500);
+                    }
+                }
             }
         }
         ClientCommand::StartSession => {
@@ -397,88 +405,59 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
             let cfg = state.config.read().await.clone();
             let http = state.http.clone();
             let events = state.events_tx.clone();
-            let state_clone = state.clone();
-
+            let outgoing = direction == "outgoing";
+            let lang = if outgoing {
+                cfg.outgoing_target_lang.clone()
+            } else {
+                cfg.target_lang.clone()
+            };
+            // Use the running session's queue when there is one, so the test goes through exactly
+            // the same ordered, streaming path as real speech.
+            {
+                let guard = state.session.lock().await;
+                if let Some(sess) = guard.as_ref() {
+                    let q = if outgoing { &sess.outgoing_q } else { &sess.incoming_q };
+                    if let Some(q) = q {
+                        q.push(&text, &lang, &cfg, Some(std::time::Instant::now()));
+                        return;
+                    }
+                }
+            }
             tokio::spawn(async move {
-                let target_lang = if direction == "outgoing" {
-                    cfg.outgoing_target_lang.clone()
-                } else {
-                    cfg.target_lang.clone()
-                };
-                let _ = events.send(EngineEvent::DubbingStatus {
-                    direction: direction.clone(),
-                    state: "synthesizing".into(),
-                    text: Some(text.clone()),
-                });
-                match synthesize_tts(&http, &cfg, &text, &target_lang).await {
-                    Ok(audio) => {
-                        let guard = state_clone.session.lock().await;
-                        if direction == "outgoing" {
-                            if let Some(sess) = guard.as_ref() {
-                                if let Some(vm) = &sess.virtual_mic {
-                                    vm.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
-                                    let _ = events.send(EngineEvent::DubbingStatus {
-                                        direction,
-                                        state: "playing".into(),
-                                        text: Some(text),
-                                    });
-                                    return;
-                                }
-                            }
-                            drop(guard);
-                            // Create temporary virtual mic stream for test
-                            let (_pt_p, pt_c) = rtrb::RingBuffer::<f32>::new(4096);
-                            match VirtualMicMixer::start(cfg.virtual_mic_device.clone(), pt_c) {
-                                Ok(vm) => {
-                                    vm.set_dubbing_active(true);
-                                    vm.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
-                                    let _ = events.send(EngineEvent::DubbingStatus {
-                                        direction,
-                                        state: "playing".into(),
-                                        text: Some(text),
-                                    });
-                                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                                }
-                                Err(e) => {
-                                    let _ = events.send(EngineEvent::DubbingStatus {
-                                        direction,
-                                        state: "error".into(),
-                                        text: Some(protocol::i18n_msg("找不到 VB-CABLE 裝置: {0}", &[e.to_string()])),
-                                    });
-                                }
-                            }
-                        } else {
-                            if let Some(sess) = guard.as_ref() {
-                                if let Some(hp) = &sess.headphone_player {
-                                    hp.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
-                                    let _ = events.send(EngineEvent::DubbingStatus {
-                                        direction,
-                                        state: "playing".into(),
-                                        text: Some(text),
-                                    });
-                                    return;
-                                }
-                            }
-                            drop(guard);
-                            match HeadphonePlayer::start(cfg.headphone_device.clone()) {
-                                Ok(hp) => {
-                                    hp.enqueue_pcm16(&audio.pcm16, audio.sample_rate);
-                                    let _ = events.send(EngineEvent::DubbingStatus {
-                                        direction,
-                                        state: "playing".into(),
-                                        text: Some(text),
-                                    });
-                                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                                }
-                                Err(e) => {
-                                    let _ = events.send(EngineEvent::DubbingStatus {
-                                        direction,
-                                        state: "error".into(),
-                                        text: Some(protocol::i18n_msg("耳機播音失敗: {0}", &[e.to_string()])),
-                                    });
-                                }
-                            }
+                let started = std::time::Instant::now();
+                let sink = if outgoing {
+                    let (_pt_p, pt_c) = rtrb::RingBuffer::<f32>::new(4096);
+                    match VirtualMicMixer::start(cfg.virtual_mic_device.clone(), pt_c) {
+                        Ok(vm) => {
+                            vm.set_dubbing_active(true);
+                            vm.set_original_mode(OriginalMode::parse(&cfg.outgoing_original_mode));
+                            let monitor = if cfg.self_monitor_enabled {
+                                HeadphonePlayer::start(cfg.headphone_device.clone()).ok().map(Arc::new)
+                            } else {
+                                None
+                            };
+                            Ok(DubSink::VirtualMic { mixer: Arc::new(vm), monitor })
                         }
+                        Err(e) => Err(e),
+                    }
+                } else {
+                    HeadphonePlayer::start(cfg.headphone_device.clone())
+                        .map(|hp| DubSink::Headphones(Arc::new(hp)))
+                };
+                match sink {
+                    Ok(sink) => {
+                        let dir: &'static str = if outgoing { "outgoing" } else { "incoming" };
+                        let q = DubbingQueue::spawn(dir, sink, http, events);
+                        q.push(&text, &lang, &cfg, Some(started));
+                        // Keep the temporary device open until the audio has been played.
+                        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                        for _ in 0..120 {
+                            if q.backlog_ms() == 0 && started.elapsed().as_secs() > 2 {
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
                     }
                     Err(e) => {
                         let _ = events.send(EngineEvent::DubbingStatus {
@@ -488,6 +467,43 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
                         });
                     }
                 }
+            });
+        }
+        ClientCommand::ClearDubbing => {
+            if let Some(sess) = state.session.lock().await.as_ref() {
+                sess.clear_dubbing();
+            }
+        }
+        ClientCommand::TestVirtualMic => {
+            let cfg = state.config.read().await.clone();
+            let events = state.events_tx.clone();
+            // A running session already owns the device; the test must not fight it for the stream.
+            let running = state.session.lock().await.is_some();
+            tokio::spawn(async move {
+                let evt = if running {
+                    EngineEvent::VirtualMicTestResult {
+                        ok: false,
+                        device: None,
+                        paired_input: None,
+                        peak: 0.0,
+                        code: "session_running".into(),
+                        detail: None,
+                    }
+                } else {
+                    tokio::task::spawn_blocking(move || {
+                        crate::audio::vmic_test::run(cfg.virtual_mic_device.clone())
+                    })
+                    .await
+                    .unwrap_or(EngineEvent::VirtualMicTestResult {
+                        ok: false,
+                        device: None,
+                        paired_input: None,
+                        peak: 0.0,
+                        code: "error".into(),
+                        detail: Some("test task failed".into()),
+                    })
+                };
+                let _ = events.send(evt);
             });
         }
     }
