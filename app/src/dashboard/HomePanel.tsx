@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, FileText, Play, Plus, Subtitles, Trash2 } from 'lucide-react';
 import type { MeetingPlan, RagDocumentInfo } from '../types';
 import { t as tr } from '../i18n';
+import '../i18n/homeStrings';
 
 interface Props {
   onOpenTab: (tab: 'rag' | 'history', meetingId?: string | null) => void;
@@ -113,7 +114,7 @@ export const HomePanel: React.FC<Props> = ({ onOpenTab }) => {
         </div>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <section className="space-y-2">
           <h2 className="text-xs font-semibold text-slate-300">{tr('我的規劃')}</h2>
           {upcoming.length === 0 ? (
@@ -164,7 +165,7 @@ export const HomePanel: React.FC<Props> = ({ onOpenTab }) => {
           )}
         </section>
 
-        <section>
+        <section className="min-w-0">
           {!draft ? (
             <div className="flex h-48 items-center justify-center rounded-2xl border border-dashed border-white/10 text-xs text-slate-500">
               {tr('選擇左側規劃或新增一個')}
