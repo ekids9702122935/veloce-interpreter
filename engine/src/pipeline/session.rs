@@ -1958,12 +1958,18 @@ fn spawn_streaming_asr_track(
         let events_c = events_tx.clone();
         let cache_c = trans_cache.clone();
         let sem = Arc::new(tokio::sync::Semaphore::new(4));
+        // Finals are translated in parallel but PUBLISHED strictly in spoken order (job sequence number).
+        let emit_next = Arc::new(AtomicU64::new(0));
+        let emit_notify = Arc::new(Notify::new());
+        let mut next_seq: u64 = 0;
 
         tokio::spawn(async move {
             while let Some(job) = final_job_rx.recv().await {
                 if stop.load(Ordering::Relaxed) && job.original.is_empty() {
                     continue;
                 }
+                let my_seq = next_seq;
+                next_seq += 1;
 
                 let (cached_src, cached_trans, cached_complete) = cache_c
                     .lock()
@@ -1971,8 +1977,9 @@ fn spawn_streaming_asr_track(
                     .and_then(|m| m.get(&job.id).cloned())
                     .unwrap_or_default();
 
-                // Show any cached interim translation immediately so the bubble NEVER flashes blank "翻譯串流中..."!
-                if !cached_trans.is_empty() {
+                // Create the bubble now, in spoken order (even before any translation exists), so parallel
+                // translations can never reorder the conversation on screen.
+                {
                     let _ = events_c.send(EngineEvent::Transcript {
                         entry: TranscriptEntry {
                             id: job.id.clone(),
@@ -1989,7 +1996,12 @@ fn spawn_streaming_asr_track(
                     });
                 }
 
-                let sem_c = sem.clone();
+                // Take the permit here (in order) so an earlier sentence can never starve behind later ones.
+                let Ok(permit) = sem.clone().acquire_owned().await else {
+                    continue;
+                };
+                let emit_next_task = emit_next.clone();
+                let emit_notify_task = emit_notify.clone();
                 let cfg_task = cfg_c.clone();
                 let hist_task = hist_c.clone();
                 let live_ctx_task = live_ctx_c.clone();
@@ -2000,7 +2012,7 @@ fn spawn_streaming_asr_track(
                 let ptt_task = ptt.clone();
 
                 tokio::spawn(async move {
-                    let _permit = sem_c.acquire().await;
+                    let _permit = permit;
                     let cfg = cfg_task.read().await.clone();
 
                     let req_started = Instant::now();
@@ -2077,6 +2089,21 @@ fn spawn_streaming_asr_track(
                         translated.trim() != cached_trans.trim()
                     );
 
+                    // Wait for every earlier sentence to be published first.
+                    // (bounded, so one stuck sentence can never freeze the conversation)
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                        loop {
+                            let notified = emit_notify_task.notified();
+                            tokio::pin!(notified);
+                            notified.as_mut().enable();
+                            if emit_next_task.load(Ordering::Acquire) >= my_seq {
+                                break;
+                            }
+                            notified.await;
+                        }
+                    })
+                    .await;
+
                     let intent = if speaker == "remote" {
                         detect_utterance_intent(&job.original, &translated)
                     } else {
@@ -2108,6 +2135,9 @@ fn spawn_streaming_asr_track(
                         final_entry,
                     )
                     .await;
+
+                    emit_next_task.fetch_max(my_seq + 1, Ordering::AcqRel);
+                    emit_notify_task.notify_waiters();
 
                     maybe_dispatch_tts(
                         speaker,
@@ -2145,6 +2175,7 @@ fn spawn_streaming_asr_track(
                 compose_turn_text(committed, interim)
             }
         };
+        let mut turn_consumed_words: usize = 0;
         let mut active_id = Uuid::new_v4().to_string();
         let mut committed_delta = String::new();
         let mut speculative_interim = String::new();
@@ -2374,6 +2405,18 @@ fn spawn_streaming_asr_track(
                     }
                     last_asr_event_at = Instant::now();
                     let cfg = cfg_lock.read().await.clone();
+                    if provider_kind == "assemblyai" && !ev.text.is_empty() && turn_consumed_words > 0 {
+                        // Part of this still-open turn was already committed as its own sentence: drop those words.
+                        ev.text = ev
+                            .text
+                            .split_whitespace()
+                            .skip(turn_consumed_words)
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                    }
+                    if provider_kind == "assemblyai" && ev.is_final {
+                        turn_consumed_words = 0;
+                    }
                     if !ev.text.is_empty() && cfg.user_glossary.contains('=') {
                         // Rewrite the user's "heard as" spellings (Ruruki=Robert Lee|Ruraleaf) to the correct term.
                         ev.text = apply_glossary_aliases(&ev.text, &parse_glossary(&cfg.user_glossary));
@@ -2469,6 +2512,21 @@ fn spawn_streaming_asr_track(
                     } else {
                         "ME".to_string()
                     };
+
+                    // AssemblyAI keeps one long turn open until the speaker pauses; commit completed sentences from the
+                    // partial transcript early so they are not held back (the words are skipped on later partials).
+                    if provider_kind == "assemblyai"
+                        && !ev.is_final
+                        && speculative_interim.chars().count() >= 160
+                    {
+                        if split_completed_sentence_prefix(&speculative_interim).is_some() {
+                            // Promote the whole partial to committed text and let the normal sentence splitter below
+                            // finalize the completed sentence(s); later partials skip all of these words.
+                            turn_consumed_words += speculative_interim.split_whitespace().count();
+                            committed_delta = join_utterance_text(&committed_delta, &speculative_interim);
+                            speculative_interim.clear();
+                        }
+                    }
 
                     // Extract any completed full sentences (>= 60 chars + period, or >= 24 chars + '?') first
                     while let Some((completed_part, remainder)) =

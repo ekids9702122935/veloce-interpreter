@@ -59,7 +59,9 @@ fn keyterms(glossary: &str) -> Vec<String> {
 }
 
 fn build_url(model: Option<&str>, terms: &[String], speaker_labels: bool) -> String {
-    let mut url = format!("{WS_BASE}?sample_rate=16000&encoding=pcm_s16le");
+    // Short silence thresholds so a turn ends at natural pauses instead of growing for tens of seconds
+    // (the finished, formatted turn is the only thing committed, so long turns mean long delays).
+    let mut url = format!("{WS_BASE}?sample_rate=16000&encoding=pcm_s16le&min_turn_silence=320&max_turn_silence=800");
     if let Some(m) = model {
         url.push_str(&format!("&speech_model={}", url_encode(m)));
     }
