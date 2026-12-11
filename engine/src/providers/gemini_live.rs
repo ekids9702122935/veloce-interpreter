@@ -610,6 +610,7 @@ pub async fn spawn_gemini_live_stream(
                                         force_swap_on_poison = true;
                                     } else {
                                         let trimmed = text.trim();
+                                        tracing::debug!(target: "live", "transcript chunk finished={finished}: {trimmed}");
                                         if !trimmed.is_empty() {
                                             last_transcript_ended_sentence = trimmed
                                                 .chars()
@@ -627,6 +628,7 @@ pub async fn spawn_gemini_live_stream(
                                     }
                                 }
                                 GeminiLiveMsg::TurnComplete => {
+                                    tracing::info!(target: "live", "TurnComplete (turn #{}, socket age {}s)", active_sock.turn_count + 1, active_sock.connected_at.elapsed().as_secs());
                                     active_sock.turn_count += 1;
                                     speech_unanswered_since = None;
                                     let _ = out_tx.send(StreamingAsrEvent {

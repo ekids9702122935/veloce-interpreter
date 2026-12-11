@@ -724,7 +724,11 @@ pub fn start_session(
                                 stream_silence_samples += pcm16k_f32.len();
                                 // Stream 1.3s of trailing silence so server VAD triggers TurnComplete cleanly,
                                 // then gate dead silence so Live session context doesn't fill with empty noise!
-                                if stream_silence_samples <= TARGET_SAMPLE_RATE + TARGET_SAMPLE_RATE / 3 {
+                                // The local VAD can misclassify quiet or music-backed speech as "not speech"; never gate audio that is
+                                // clearly above digital silence, the server-side VAD decides what is speech.
+                                if stream_silence_samples <= TARGET_SAMPLE_RATE + TARGET_SAMPLE_RATE / 3
+                                    || compute_rms(&pcm16k_f32) >= 0.0025
+                                {
                                     let _ = tx.try_send(bytes);
                                 } else {
                                     stream_gated = true;
@@ -856,7 +860,11 @@ pub fn start_session(
                                 stream_silence_samples += pcm16k_f32.len();
                                 // Stream 1.3s of trailing silence so server VAD triggers TurnComplete cleanly,
                                 // then gate dead silence so Live session context doesn't fill with empty noise!
-                                if stream_silence_samples <= TARGET_SAMPLE_RATE + TARGET_SAMPLE_RATE / 3 {
+                                // The local VAD can misclassify quiet or music-backed speech as "not speech"; never gate audio that is
+                                // clearly above digital silence, the server-side VAD decides what is speech.
+                                if stream_silence_samples <= TARGET_SAMPLE_RATE + TARGET_SAMPLE_RATE / 3
+                                    || compute_rms(&pcm16k_f32) >= 0.0025
+                                {
                                     let _ = tx.try_send(bytes);
                                 } else {
                                     stream_gated = true;
