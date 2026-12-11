@@ -35,3 +35,6 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local test captions
+_subs_test/
