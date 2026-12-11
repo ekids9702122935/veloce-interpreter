@@ -112,7 +112,22 @@ export interface MeetingDetails {
   review: MeetingReviewReport | null;
 }
 
+export interface UsageSnapshot {
+  total: Record<string, number>;
+  session: Record<string, number>;
+  prices: Record<string, number>;
+  since: number;
+}
+
 export interface ElectronApiBridge {
+  getUsage: () => Promise<UsageSnapshot>;
+  addUsage: (items: { provider: string; kind: string; amount: number }[]) => Promise<UsageSnapshot>;
+  newUsageSession: () => Promise<UsageSnapshot>;
+  resetUsage: () => Promise<UsageSnapshot>;
+  setUsagePrice: (key: string, price: number | null) => Promise<UsageSnapshot>;
+  getDeepgramBalance: () => Promise<{ ok: boolean; message: string }>;
+  onUsageUpdated: (cb: (snap: UsageSnapshot) => void) => () => void;
+
   getEngineWsUrl: () => Promise<string>;
   loadConfig: () => Promise<EngineConfig>;
   saveConfig: (config: EngineConfig) => Promise<EngineConfig>;

@@ -65,6 +65,22 @@ export const electronApi = {
   exportMeetingMarkdown: (meetingId: string): Promise<string | null> =>
     ipcRenderer.invoke('meetings:export-md', meetingId),
 
+  // API usage metering
+  getUsage: (): Promise<unknown> => ipcRenderer.invoke('usage:get'),
+  addUsage: (items: { provider: string; kind: string; amount: number }[]): Promise<unknown> =>
+    ipcRenderer.invoke('usage:add', items),
+  newUsageSession: (): Promise<unknown> => ipcRenderer.invoke('usage:new-session'),
+  resetUsage: (): Promise<unknown> => ipcRenderer.invoke('usage:reset'),
+  setUsagePrice: (key: string, price: number | null): Promise<unknown> =>
+    ipcRenderer.invoke('usage:set-price', key, price),
+  getDeepgramBalance: (): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('usage:deepgram-balance'),
+  onUsageUpdated: (cb: (snap: unknown) => void): (() => void) => {
+    const handler = (_evt: Electron.IpcRendererEvent, snap: unknown) => cb(snap);
+    ipcRenderer.on('usage:updated', handler);
+    return () => ipcRenderer.removeListener('usage:updated', handler);
+  },
+
   // Global shortcut notifications from main process
   onShortcutAction: (cb: (action: string) => void): (() => void) => {
     const handler = (_evt: Electron.IpcRendererEvent, action: string) => cb(action);

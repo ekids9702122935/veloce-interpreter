@@ -209,8 +209,18 @@ pub enum ClientCommand {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct UsageItem {
+    pub provider: String,
+    pub kind: String,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EngineEvent {
+    UsageDelta {
+        items: Vec<UsageItem>,
+    },
     EngineStatus {
         state: String, // "idle" | "running" | "error"
         loopback_mode: String,

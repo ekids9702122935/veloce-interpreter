@@ -347,6 +347,7 @@ pub async fn spawn_deepgram_stream(
                 maybe_pcm = pcm_rx.recv() => {
                     match maybe_pcm {
                         Some(bytes) => {
+                            crate::usage::record("deepgram", "audio_sec", crate::usage::pcm16k_seconds(bytes.len()));
                             if write.send(Message::Binary(bytes.into())).await.is_err() {
                                 break;
                             }

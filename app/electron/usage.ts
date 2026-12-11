@@ -1,0 +1,112 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface UsageItem {
+  provider: string;
+  kind: string;
+  amount: number;
+}
+
+export interface UsageSnapshot {
+  /** Cumulative since `since` (reset by the user). Keys look like "assemblyai|audio_sec". */
+  total: Record<string, number>;
+  /** Since the latest session start. */
+  session: Record<string, number>;
+  /** User-entered unit prices, same keys. Absent = unknown, so no cost is shown. */
+  prices: Record<string, number>;
+  since: number;
+}
+
+const EMPTY = (): UsageSnapshot => ({ total: {}, session: {}, prices: {}, since: Date.now() });
+
+export class UsageStore {
+  private filePath: string;
+  private data: UsageSnapshot = EMPTY();
+  private dirty = false;
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(userDataDir: string) {
+    this.filePath = path.join(userDataDir, 'usage.json');
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as Partial<UsageSnapshot>;
+      this.data = { ...EMPTY(), ...parsed };
+    } catch {
+      /* first run or unreadable file: start empty */
+    }
+  }
+
+  get(): UsageSnapshot {
+    return this.data;
+  }
+
+  add(items: UsageItem[]): UsageSnapshot {
+    for (const it of items) {
+      if (!it || !it.provider || !it.kind || !(it.amount > 0)) continue;
+      const key = `${it.provider}|${it.kind}`;
+      this.data.total[key] = (this.data.total[key] ?? 0) + it.amount;
+      this.data.session[key] = (this.data.session[key] ?? 0) + it.amount;
+    }
+    this.scheduleSave();
+    return this.data;
+  }
+
+  newSession(): UsageSnapshot {
+    this.data.session = {};
+    this.scheduleSave();
+    return this.data;
+  }
+
+  resetTotal(): UsageSnapshot {
+    this.data.total = {};
+    this.data.session = {};
+    this.data.since = Date.now();
+    this.scheduleSave();
+    return this.data;
+  }
+
+  setPrice(key: string, price: number | null): UsageSnapshot {
+    if (price === null || !Number.isFinite(price) || price < 0) {
+      delete this.data.prices[key];
+    } else {
+      this.data.prices[key] = price;
+    }
+    this.scheduleSave();
+    return this.data;
+  }
+
+  flush(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    try {
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data), 'utf8');
+    } catch (err) {
+      console.error('Failed to save usage:', err);
+    }
+  }
+
+  private scheduleSave(): void {
+    this.dirty = true;
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.flush();
+    }, 2000);
+  }
+}
+
+/** Deepgram is the one provider with a balance API: project lookup, then its balances. */
+export async function fetchDeepgramBalance(apiKey: string): Promise<string> {
+  if (!apiKey.trim()) throw new Error('尚未設定 Deepgram API Key');
+  const headers = { Authorization: `Token ${apiKey.trim()}` };
+  const pr = await fetch('https://api.deepgram.com/v1/projects', { headers });
+  if (!pr.ok) throw new Error(`Deepgram 回應 ${pr.status}（Key 可能無效或沒有讀取專案的權限）`);
+  const pj = (await pr.json()) as { projects?: { project_id: string; name?: string }[] };
+  const id = pj.projects?.[0]?.project_id;
+  if (!id) throw new Error('找不到 Deepgram 專案');
+  const br = await fetch(`https://api.deepgram.com/v1/projects/${encodeURIComponent(id)}/balances`, { headers });
+  if (!br.ok) throw new Error(`Deepgram 餘額查詢失敗 (${br.status})，此 Key 可能沒有讀取帳務的權限`);
+  const bj = (await br.json()) as { balances?: { amount: number; units: string }[] };
+  const list = bj.balances ?? [];
+  if (list.length === 0) return '沒有餘額資料（可能是隨用隨付帳戶）';
+  return list.map((b) => `${Number(b.amount).toFixed(2)} ${b.units}`).join('、');
+}

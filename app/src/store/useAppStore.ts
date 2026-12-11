@@ -267,7 +267,21 @@ export const useAppStore = create<AppState>((set, get) => ({
             const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
             const kind = String(msg.type);
 
-            if (kind === 'engine_status') {
+            if (kind === 'usage_delta') {
+              // Both windows receive this event; only the overlay (always running) forwards it to the main
+              // process, which owns the persisted totals, so nothing is counted twice.
+              if (!window.location.hash.includes('dashboard')) {
+                const items = (msg.items as { provider: string; kind: string; amount: number }[]) ?? [];
+                if (items.length > 0) void window.api.addUsage(items);
+              }
+            } else if (kind === 'engine_status') {
+              if (
+                msg.state === 'running' &&
+                get().engineState !== 'running' &&
+                !window.location.hash.includes('dashboard')
+              ) {
+                void window.api.newUsageSession();
+              }
               set({
                 engineState: msg.state as 'idle' | 'running' | 'error',
                 loopbackMode: String(msg.loopback_mode ?? 'ready'),

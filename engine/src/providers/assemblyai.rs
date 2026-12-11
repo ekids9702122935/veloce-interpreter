@@ -298,6 +298,7 @@ pub async fn spawn_assemblyai_stream(
                             if pending.len() >= MIN_SEND_BYTES {
                                 let n = pending.len().min(MAX_SEND_BYTES) & !1;
                                 let frame: Vec<u8> = pending.drain(..n).collect();
+                                crate::usage::record("assemblyai", "audio_sec", crate::usage::pcm16k_seconds(frame.len()));
                                 if write.send(Message::Binary(frame.into())).await.is_err() {
                                     break;
                                 }
@@ -330,6 +331,7 @@ pub async fn spawn_assemblyai_stream(
                     if pending.len() >= MIN_FLUSH_BYTES {
                         let n = pending.len().min(MAX_SEND_BYTES) & !1;
                         let frame: Vec<u8> = pending.drain(..n).collect();
+                        crate::usage::record("assemblyai", "audio_sec", crate::usage::pcm16k_seconds(frame.len()));
                         if write.send(Message::Binary(frame.into())).await.is_err() {
                             break;
                         }

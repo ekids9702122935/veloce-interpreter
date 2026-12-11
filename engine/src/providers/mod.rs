@@ -61,6 +61,11 @@ pub async fn stream_transcribe_and_translate_segment<F>(
 where
     F: FnMut(Vec<SpeakerTurn>) + Send,
 {
+    crate::usage::record(
+        if cfg.asr_provider == "gemini_live" { "gemini" } else { cfg.asr_provider.as_str() },
+        "audio_sec",
+        crate::usage::pcm16k_seconds(wav_bytes.len().saturating_sub(44)),
+    );
     match cfg.asr_provider.as_str() {
         "gemini" | "gemini_live" => {
             if cfg.gemini_api_key.trim().is_empty() {
@@ -304,6 +309,7 @@ Strict rules:\n\
     user_payload.push_str("</speech>");
 
     if cfg.llm_provider == "gemini" && !cfg.gemini_api_key.trim().is_empty() {
+        crate::usage::record("gemini", "llm_in_chars", (sys.chars().count() + user_payload.chars().count()) as f64);
         let primary = if cfg.gemini_model.trim().is_empty() {
             "gemini-2.5-flash"
         } else {
@@ -344,6 +350,7 @@ Strict rules:\n\
                 Ok(()) => {
                     let final_clean = clean_translation_output(&acc);
                     if !final_clean.is_empty() {
+                        crate::usage::record("gemini", "llm_out_chars", final_clean.chars().count() as f64);
                         return Ok(final_clean);
                     }
                 }
@@ -374,11 +381,21 @@ pub async fn stream_chat<F>(
     cfg: &EngineConfig,
     system_prompt: &str,
     user_prompt: &str,
-    on_delta: F,
+    mut on_delta: F,
 ) -> Result<()>
 where
     F: FnMut(String) + Send,
 {
+    crate::usage::record(
+        cfg.llm_provider.as_str(),
+        "llm_in_chars",
+        (system_prompt.chars().count() + user_prompt.chars().count()) as f64,
+    );
+    let usage_provider = cfg.llm_provider.clone();
+    let on_delta = move |d: String| {
+        crate::usage::record(&usage_provider, "llm_out_chars", d.chars().count() as f64);
+        on_delta(d)
+    };
     match cfg.llm_provider.as_str() {
         "gemini" => {
             if cfg.gemini_api_key.trim().is_empty() {
@@ -455,6 +472,7 @@ pub async fn synthesize_tts(
             sample_rate: 24_000,
         });
     }
+    crate::usage::record(cfg.tts_provider.as_str(), "tts_chars", text.chars().count() as f64);
     match cfg.tts_provider.as_str() {
         "gemini" => {
             if cfg.gemini_api_key.trim().is_empty() {

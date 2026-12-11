@@ -12,6 +12,7 @@ import path from 'node:path';
 import { SecretsStore } from './secrets';
 import { RustSidecar } from './sidecar';
 import { LocalStorage } from './storage';
+import { UsageStore, fetchDeepgramBalance, type UsageItem } from './usage';
 import { DEFAULT_CONFIG, type EngineConfig } from './types';
 
 let overlayWin: BrowserWindow | null = null;
@@ -21,6 +22,7 @@ let savedPanelBounds: Electron.Rectangle | null = null;
 
 const sidecar = new RustSidecar();
 let secretsStore: SecretsStore;
+let usageStore: UsageStore;
 let storage: LocalStorage;
 let currentConfig: EngineConfig = { ...DEFAULT_CONFIG };
 let engineWsUrl = '';
@@ -226,6 +228,35 @@ function registerIpc(): void {
     return engineWsUrl;
   });
 
+  ipcMain.handle('usage:get', () => usageStore.get());
+  ipcMain.handle('usage:add', (_e, items: UsageItem[]) => {
+    const snap = usageStore.add(Array.isArray(items) ? items : []);
+    if (dashboardWin && !dashboardWin.isDestroyed()) dashboardWin.webContents.send('usage:updated', snap);
+    return snap;
+  });
+  ipcMain.handle('usage:new-session', () => {
+    const snap = usageStore.newSession();
+    if (dashboardWin && !dashboardWin.isDestroyed()) dashboardWin.webContents.send('usage:updated', snap);
+    return snap;
+  });
+  ipcMain.handle('usage:reset', () => {
+    const snap = usageStore.resetTotal();
+    if (dashboardWin && !dashboardWin.isDestroyed()) dashboardWin.webContents.send('usage:updated', snap);
+    return snap;
+  });
+  ipcMain.handle('usage:set-price', (_e, key: string, price: number | null) => {
+    const snap = usageStore.setPrice(String(key), price);
+    if (dashboardWin && !dashboardWin.isDestroyed()) dashboardWin.webContents.send('usage:updated', snap);
+    return snap;
+  });
+  ipcMain.handle('usage:deepgram-balance', async () => {
+    try {
+      return { ok: true, message: await fetchDeepgramBalance(secretsStore.load().deepgram_api_key ?? '') };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
   ipcMain.handle('config:load', () => currentConfig);
   ipcMain.handle('config:save', (_e, cfg: EngineConfig) => saveSplitConfig(cfg));
 
@@ -428,6 +459,7 @@ app.whenReady().then(async () => {
   const userDataDir = app.getPath('userData');
   secretsStore = new SecretsStore(userDataDir);
   storage = new LocalStorage(userDataDir);
+  usageStore = new UsageStore(userDataDir);
   await storage.init();
   currentConfig = loadMergedConfig();
 
@@ -449,6 +481,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
+  usageStore?.flush();
   globalShortcut.unregisterAll();
   sidecar.stop();
 });

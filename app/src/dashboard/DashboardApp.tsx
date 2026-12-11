@@ -18,6 +18,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { UsagePanel } from './UsagePanel';
 import {
   getSpeakerStyle,
   INPUT_LANGUAGE_OPTIONS,
@@ -232,6 +233,8 @@ export const DashboardApp: React.FC = () => {
                 所有 API Key 均透過 Windows DPAPI (`safeStorage`) 加密保存於本機，絕不經過第三方中繼伺服器。
               </p>
             </div>
+
+            <UsagePanel />
 
             {/* Highlighted Gemini Quick Start Card */}
             <div className="rounded-2xl border border-indigo-500/40 bg-gradient-to-br from-indigo-950/60 to-slate-900/90 p-5 space-y-4">

@@ -115,6 +115,7 @@ pub fn build_live_setup_payload(model: &str, vad_silence_ms: u64, glossary: &str
 }
 
 pub fn build_realtime_audio_payload(pcm16_le_bytes: &[u8]) -> String {
+    crate::usage::record("gemini", "audio_sec", crate::usage::pcm16k_seconds(pcm16_le_bytes.len()));
     json!({
         "realtimeInput": {
             "audio": {

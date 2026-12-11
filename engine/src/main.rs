@@ -1,6 +1,7 @@
 mod audio;
 mod pipeline;
 mod protocol;
+mod usage;
 mod providers;
 
 use anyhow::Result;
@@ -64,6 +65,24 @@ async fn main() -> Result<()> {
         .pool_idle_timeout(std::time::Duration::from_secs(90))
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
+
+    {
+        // Forward locally metered provider usage to the app as small deltas.
+        let tx = events_tx.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(3));
+            loop {
+                tick.tick().await;
+                let items: Vec<protocol::UsageItem> = usage::take()
+                    .into_iter()
+                    .map(|(provider, kind, amount)| protocol::UsageItem { provider, kind, amount })
+                    .collect();
+                if !items.is_empty() {
+                    let _ = tx.send(EngineEvent::UsageDelta { items });
+                }
+            }
+        });
+    }
 
     let state = Arc::new(AppState {
         config: Arc::new(RwLock::new(EngineConfig::with_defaults())),
