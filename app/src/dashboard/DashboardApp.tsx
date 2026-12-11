@@ -914,6 +914,24 @@ export const DashboardApp: React.FC = () => {
                       className="accent-indigo-500"
                     />
                   </label>
+                  <div>
+                    <div>專有名詞詞彙表</div>
+                    <div className="mb-1 text-[10px] text-slate-500">
+                      產品名、人名、公司名（每行一個或用逗號分隔）。會提供給語音辨識與翻譯，避免聽錯或譯錯；語音辨識的詞彙表於下次開始/重啟翻譯時生效
+                    </div>
+                    <textarea
+                      key={config.user_glossary}
+                      defaultValue={config.user_glossary}
+                      rows={3}
+                      placeholder={'例如：\nRuruki\nVeloce'}
+                      onBlur={(e) => {
+                        if (e.target.value !== config.user_glossary) {
+                          void handleSavePatch({ user_glossary: e.target.value });
+                        }
+                      }}
+                      className="w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-300">VAD 停頓斷句容忍時間</span>
                     <select

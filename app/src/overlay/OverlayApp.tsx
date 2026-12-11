@@ -953,7 +953,7 @@ export const OverlayApp: React.FC = () => {
                       {t.is_final === false ? (
                         <span className="inline-flex items-center gap-1 text-[9px] text-amber-300">
                           <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
-                          串流中
+                          草稿
                         </span>
                       ) : t.latency_ms ? (
                         <span className="text-[9px] text-zinc-600">{t.latency_ms}ms</span>
@@ -969,7 +969,14 @@ export const OverlayApp: React.FC = () => {
                       } ${t.is_final === false ? 'border-dashed opacity-85' : ''}`}
                     >
                       {t.translated ? (
-                        <div className="text-[14.5px] font-semibold leading-relaxed text-amber-50">
+                        <div
+                          className={`text-[14.5px] font-semibold leading-relaxed ${
+                            t.is_final === false
+                              ? 'italic text-amber-50/55'
+                              : 'text-amber-50'
+                          }`}
+                          title={t.is_final === false ? '即時草稿，句子結束後會以完整上下文校正' : undefined}
+                        >
                           {t.translated}
                         </div>
                       ) : t.is_final === false ? (

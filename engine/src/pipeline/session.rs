@@ -24,7 +24,7 @@ use crate::audio::{
 use crate::protocol::{EngineConfig, EngineEvent, TranscriptEntry};
 use crate::providers::{
     deepgram::{spawn_deepgram_stream, DeepgramTranscript},
-    detect_utterance_intent, extract_glossary_terms,
+    detect_utterance_intent, extract_glossary_terms, merge_glossaries,
     gemini_live::{is_asr_stutter_gibberish, spawn_gemini_live_stream},
     generate_incremental_summary, looks_incomplete, refine_coherent_merge, starts_as_continuation,
     stream_transcribe_and_translate_segment, stream_translate_text_with_options, synthesize_tts,
@@ -519,6 +519,7 @@ pub fn start_session(
             let key = cfg.gemini_api_key.clone();
             let model = cfg.gemini_live_model.clone();
             let vad_ms = cfg.vad_silence_ms;
+            let live_glossary = cfg.user_glossary.clone();
             let sys_en = capture_system_enabled.clone();
             let r_vad = remote_vad.clone();
             let stop_c = stop_flag.clone();
@@ -528,7 +529,7 @@ pub fn start_session(
 
             tokio::spawn(async move {
                 if let Err(e) = spawn_gemini_live_stream(
-                    key, model, vad_ms, sys_en, r_vad, r_rx, out_tx, stop_c,
+                    key, model, vad_ms, live_glossary, sys_en, r_vad, r_rx, out_tx, stop_c,
                 )
                 .await
                 {
@@ -572,6 +573,7 @@ pub fn start_session(
             let key = cfg.gemini_api_key.clone();
             let model = cfg.gemini_live_model.clone();
             let vad_ms = cfg.vad_silence_ms;
+            let live_glossary = cfg.user_glossary.clone();
             let mic_en = capture_mic_enabled.clone();
             let u_vad = user_vad.clone();
             let stop_c = stop_flag.clone();
@@ -579,7 +581,7 @@ pub fn start_session(
 
             tokio::spawn(async move {
                 if let Err(e) = spawn_gemini_live_stream(
-                    key, model, vad_ms, mic_en, u_vad, u_rx, out_tx, stop_c,
+                    key, model, vad_ms, live_glossary, mic_en, u_vad, u_rx, out_tx, stop_c,
                 )
                 .await
                 {
@@ -1503,6 +1505,8 @@ struct FinalizeTurnJob {
     speaker_label: String,
     pitch_hz: Option<f32>,
     started_at: Instant,
+    /// When the last ASR text for this turn arrived (≈ end of the speaker's words); used for latency logging.
+    last_asr_at: Instant,
 }
 
 pub fn append_transcript_delta(acc: &mut String, delta: &str) {
@@ -1802,6 +1806,7 @@ fn spawn_streaming_asr_track(
                         &job.recent_context,
                         job.draft_prefix.as_deref(),
                         &job.glossary_hint,
+                        false,
                         |partial_trans| {
                             if let Ok(mut map) = cache_t.lock() {
                                 if map.len() > 48 {
@@ -1904,61 +1909,58 @@ fn spawn_streaming_asr_track(
                     let cfg = cfg_task.read().await.clone();
 
                     let req_started = Instant::now();
-                    // Fast-path 0ms Cache Hit ONLY when interim SSE finished completely (`cached_complete == true`)!
-                    let translated = if cached_complete
-                        && !cached_trans.trim().is_empty()
-                        && cached_src.trim() == job.original.trim()
-                    {
-                        cached_trans
+                    // FINAL PASS: the live draft (already on screen, dimmed) was produced from a still-growing
+                    // transcript. Re-translate the finished sentence with the previous 1-2 sentences as context and
+                    // replace the draft in one shot. Partials are NOT streamed here so the draft never flickers back
+                    // to a half-finished sentence. If the final pass fails, the completed draft is kept.
+                    let (src_lang, tgt_lang) = if speaker == "remote" {
+                        (cfg.source_lang.clone(), cfg.target_lang.clone())
                     } else {
-                        let (src_lang, tgt_lang) = if speaker == "remote" {
-                            (cfg.source_lang.clone(), cfg.target_lang.clone())
-                        } else {
-                            (cfg.user_lang.clone(), cfg.outgoing_target_lang.clone())
-                        };
-                        let recent_ctx = build_recent_context(&hist_task, Some(&job.id)).await;
-                        let glossary_hint = live_ctx_task.read().await.glossary_hint();
-                        let draft_hint = if cached_trans.is_empty() {
-                            None
-                        } else {
-                            Some(cached_trans.as_str())
-                        };
-
-                        let id_s = job.id.clone();
-                        let orig_s = job.original.clone();
-                        let lbl_s = job.speaker_label.clone();
-                        let pitch = job.pitch_hz;
-                        let events_s = events_task.clone();
-
-                        stream_translate_text_with_options(
-                            &http_task,
-                            &cfg,
-                            &job.original,
-                            &src_lang,
-                            &tgt_lang,
-                            &recent_ctx,
-                            draft_hint,
-                            &glossary_hint,
-                            |partial_trans| {
-                                let _ = events_s.send(EngineEvent::Transcript {
-                                    entry: TranscriptEntry {
-                                        id: id_s.clone(),
-                                        speaker: speaker.to_string(),
-                                        speaker_label: Some(lbl_s.clone()),
-                                        pitch_hz: pitch,
-                                        intent: None,
-                                        original: orig_s.clone(),
-                                        translated: partial_trans.to_string(),
-                                        timestamp_ms: Utc::now().timestamp_millis(),
-                                    },
-                                    is_final: false,
-                                    latency_ms: req_started.elapsed().as_millis() as u64,
-                                });
-                            },
-                        )
-                        .await
-                        .unwrap_or(cached_trans)
+                        (cfg.user_lang.clone(), cfg.outgoing_target_lang.clone())
                     };
+                    let recent_ctx = build_recent_context(&hist_task, Some(&job.id)).await;
+                    let glossary_hint = merge_glossaries(
+                        &cfg.user_glossary,
+                        &live_ctx_task.read().await.glossary_hint(),
+                    );
+                    let draft_ok = cached_complete
+                        && !cached_trans.trim().is_empty()
+                        && cached_src.trim() == job.original.trim();
+                    let final_result = stream_translate_text_with_options(
+                        &http_task,
+                        &cfg,
+                        &job.original,
+                        &src_lang,
+                        &tgt_lang,
+                        &recent_ctx,
+                        None,
+                        &glossary_hint,
+                        true,
+                        |_partial| {},
+                    )
+                    .await;
+                    let translated = match final_result {
+                        Ok(t) if !t.trim().is_empty() => t,
+                        Ok(_) | Err(_) => {
+                            if !cached_trans.trim().is_empty() {
+                                cached_trans.clone()
+                            } else {
+                                job.original.clone()
+                            }
+                        }
+                    };
+                    tracing::info!(
+                        target: "latency",
+                        "seg id={} speaker={} chars={} draft_ok={} final_pass_ms={} audio_end_to_final_ms={} turn_total_ms={} changed={}",
+                        job.id,
+                        speaker,
+                        job.original.chars().count(),
+                        draft_ok,
+                        req_started.elapsed().as_millis(),
+                        job.last_asr_at.elapsed().as_millis(),
+                        job.started_at.elapsed().as_millis(),
+                        translated.trim() != cached_trans.trim()
+                    );
 
                     let intent = if speaker == "remote" {
                         detect_utterance_intent(&job.original, &translated)
@@ -1979,7 +1981,8 @@ fn spawn_streaming_asr_track(
                     let _ = events_task.send(EngineEvent::Transcript {
                         entry: final_entry.clone(),
                         is_final: true,
-                        latency_ms: req_started.elapsed().as_millis() as u64,
+                        // End-to-end: from the last recognized words to the verified translation being shown.
+                        latency_ms: job.last_asr_at.elapsed().as_millis() as u64,
                     });
                     record_finalized_and_maybe_summarize(
                         &hist_task,
@@ -2079,20 +2082,23 @@ fn spawn_streaming_asr_track(
                         let in_vad_now = vad_active.load(Ordering::Relaxed);
                         let silence_elapsed = last_asr_event_at.elapsed().as_millis();
                         let ends_punct = ends_with_complete_sentence(trimmed);
-                        let base_silence_ms: u128 = if ends_punct {
+                        // A sentence that stops mid-clause (ends in "it should", "and", ",") is HELD up to
+                        // MID_SENTENCE_HOLD_MS so the continuation merges into the same bubble instead of
+                        // producing two broken fragments. Everything else is force-finalized after at most
+                        // FORCE_FINALIZE_MS of ASR silence, regardless of background music keeping local VAD
+                        // active, so the last sentence of a recording is never left waiting.
+                        const FORCE_FINALIZE_MS: u128 = 1_500;
+                        const MID_SENTENCE_HOLD_MS: u128 = 2_600;
+                        let required_silence_ms: u128 = if ends_punct {
                             520
-                        } else if looks_incomplete(trimmed) || trimmed.chars().count() < 36 {
-                            1_450
+                        } else if looks_incomplete(trimmed) {
+                            MID_SENTENCE_HOLD_MS
+                        } else if trimmed.chars().count() < 36 {
+                            FORCE_FINALIZE_MS
                         } else {
                             1_050
                         };
-                        // Music-proof finalization: even if background music keeps local `vad_active == true`,
-                        // if NO new ASR speech words have arrived for `base_silence_ms + 780ms`, finalize cleanly!
-                        let required_silence_ms = if in_vad_now {
-                            base_silence_ms + 780
-                        } else {
-                            base_silence_ms
-                        };
+                        let _ = in_vad_now;
 
                         // Proactive mid-pause translation: if speaker paused >= 380ms and trailing words haven't translated yet,
                         // start translating immediately during the pause so finalize hits 0ms cache!
@@ -2125,7 +2131,10 @@ fn spawn_streaming_asr_track(
                             let p_bits = latest_pitch.load(Ordering::Relaxed);
                             let pitch_hz = if p_bits == 0 { None } else { Some(f32::from_bits(p_bits)) };
                             let recent_ctx = build_recent_context(&history_lock, Some(&active_id)).await;
-                            let glossary_hint = live_ctx_lock.read().await.glossary_hint();
+                            let glossary_hint = merge_glossaries(
+                                &cfg.user_glossary,
+                                &live_ctx_lock.read().await.glossary_hint(),
+                            );
                             let cached_trans = trans_cache
                                 .lock()
                                 .ok()
@@ -2184,6 +2193,7 @@ fn spawn_streaming_asr_track(
                                 speaker_label,
                                 pitch_hz,
                                 started_at: turn_started_at.unwrap_or_else(Instant::now),
+                                last_asr_at: last_asr_event_at,
                             });
                             active_id = Uuid::new_v4().to_string();
                             committed_delta.clear();
@@ -2249,6 +2259,7 @@ fn spawn_streaming_asr_track(
                                         speaker_label: cur_lbl,
                                         pitch_hz,
                                         started_at: turn_started_at.unwrap_or_else(Instant::now),
+                                        last_asr_at: last_asr_event_at,
                                     });
                                     active_id = Uuid::new_v4().to_string();
                                     committed_delta.clear();
@@ -2329,6 +2340,7 @@ fn spawn_streaming_asr_track(
                             speaker_label: speaker_label.clone(),
                             pitch_hz,
                             started_at: turn_started_at.unwrap_or_else(Instant::now),
+                            last_asr_at: last_asr_event_at,
                         });
                         active_id = Uuid::new_v4().to_string();
                         committed_delta = remainder;
@@ -2385,6 +2397,7 @@ fn spawn_streaming_asr_track(
                             speaker_label,
                             pitch_hz,
                             started_at: started,
+                            last_asr_at: last_asr_event_at,
                         });
                         active_id = Uuid::new_v4().to_string();
                         committed_delta.clear();
@@ -2446,7 +2459,10 @@ fn spawn_streaming_asr_track(
                                 (cfg.user_lang.clone(), cfg.outgoing_target_lang.clone())
                             };
                             let recent_ctx = build_recent_context(&history_lock, Some(&active_id)).await;
-                            let glossary_hint = live_ctx_lock.read().await.glossary_hint();
+                            let glossary_hint = merge_glossaries(
+                                &cfg.user_glossary,
+                                &live_ctx_lock.read().await.glossary_hint(),
+                            );
                             let draft_prefix = if cached_trans.is_empty() {
                                 None
                             } else {

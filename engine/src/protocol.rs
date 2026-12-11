@@ -50,6 +50,10 @@ pub struct EngineConfig {
     pub smart_sentence_merge: bool,
     #[serde(default = "default_true")]
     pub multi_speaker_enabled: bool,
+    /// User-supplied proper nouns / terms (one per line or comma separated). Fed to the
+    /// Gemini Live system instruction and to every translation request.
+    #[serde(default)]
+    pub user_glossary: String,
 
     pub outgoing_dubbing_enabled: bool,
     pub incoming_dubbing_enabled: bool,
@@ -109,6 +113,7 @@ impl EngineConfig {
             vad_silence_ms: 450,
             smart_sentence_merge: true,
             multi_speaker_enabled: true,
+            user_glossary: String::new(),
             outgoing_dubbing_enabled: false,
             incoming_dubbing_enabled: false,
             ptt_mode: false,

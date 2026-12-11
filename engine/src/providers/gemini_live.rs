@@ -43,7 +43,7 @@ pub enum GeminiLiveMsg {
     TurnComplete,
 }
 
-pub fn build_live_setup_payload(model: &str, vad_silence_ms: u64) -> Value {
+pub fn build_live_setup_payload(model: &str, vad_silence_ms: u64, glossary: &str) -> Value {
     let normalized_model = if model.starts_with("models/") {
         model.to_string()
     } else {
@@ -51,6 +51,18 @@ pub fn build_live_setup_payload(model: &str, vad_silence_ms: u64) -> Value {
     };
     // Keep silenceDurationMs >= 600ms with END_SENSITIVITY_LOW so server VAD never chops mid-sentence breathing pauses!
     let clamped_silence = vad_silence_ms.clamp(600, 1400);
+
+    let mut instruction = String::from(
+        "Remain strictly silent at all times. Never speak, never answer questions, and output minimal silence if a turn completes. You are used strictly for passive inputAudioTranscription.",
+    );
+    let glossary_terms: String = glossary.trim().chars().take(600).collect();
+    if !glossary_terms.is_empty() {
+        instruction.push_str(
+            " The speakers may use these proper nouns / product names; when transcribing, spell them exactly like this if the audio sounds similar: ",
+        );
+        instruction.push_str(&glossary_terms);
+        instruction.push('.');
+    }
 
     json!({
         "setup": {
@@ -61,7 +73,7 @@ pub fn build_live_setup_payload(model: &str, vad_silence_ms: u64) -> Value {
             },
             "systemInstruction": {
                 "parts": [{
-                    "text": "Remain strictly silent at all times. Never speak, never answer questions, and output minimal silence if a turn completes. You are used strictly for passive inputAudioTranscription."
+                    "text": instruction
                 }]
             },
             "inputAudioTranscription": {},
@@ -234,6 +246,7 @@ async fn connect_ready_live_socket(
     api_key: &str,
     candidates: &[String],
     vad_silence_ms: u64,
+    glossary: &str,
 ) -> Result<(LiveSocketSession, usize)> {
     let mut last_err = String::new();
     for (idx, model) in candidates.iter().enumerate() {
@@ -247,7 +260,7 @@ async fn connect_ready_live_socket(
         };
 
         let (mut write, mut read) = ws_stream.split();
-        let setup_json = build_live_setup_payload(model, vad_silence_ms).to_string();
+        let setup_json = build_live_setup_payload(model, vad_silence_ms, glossary).to_string();
         if let Err(e) = write.send(Message::Text(setup_json.into())).await {
             last_err = format!("Setup send failed ({model}): {e}");
             continue;
@@ -413,6 +426,7 @@ pub async fn spawn_gemini_live_stream(
     api_key: String,
     preferred_model: String,
     vad_silence_ms: u64,
+    glossary: String,
     capture_enabled: Arc<AtomicBool>,
     vad_active: Arc<AtomicBool>,
     mut pcm_rx: mpsc::Receiver<Vec<u8>>,
@@ -438,7 +452,7 @@ pub async fn spawn_gemini_live_stream(
         }
 
         let (mut active_sock, winning_idx) =
-            match connect_ready_live_socket(&key, &candidates, vad_silence_ms).await {
+            match connect_ready_live_socket(&key, &candidates, vad_silence_ms, &glossary).await {
                 Ok(pair) => pair,
                 Err(e) => {
                     if !ever_connected {
@@ -477,6 +491,12 @@ pub async fn spawn_gemini_live_stream(
         let mut last_transcript_ended_sentence = false;
         let mut muted_since: Option<Instant> = None;
         let mut stream_eof = false;
+        // Loopback capture can stop delivering frames the moment playback goes quiet, so the server VAD never
+        // sees the trailing silence and holds the last sentence for many seconds. Fill that gap with real
+        // silence frames (bounded) so end-of-speech triggers promptly.
+        let mut last_pcm_at = Instant::now();
+        let mut audio_since_fill = false;
+        let mut synthetic_silence_ms: u64 = 0;
 
         loop {
             if stop_flag.load(Ordering::Relaxed) {
@@ -510,6 +530,9 @@ pub async fn spawn_gemini_live_stream(
                             if !capture_enabled.load(Ordering::Relaxed) {
                                 continue;
                             }
+                            last_pcm_at = Instant::now();
+                            audio_since_fill = true;
+                            synthetic_silence_ms = 0;
                             push_preroll(&mut preroll_ring, &chunk);
                             audio_batch.extend_from_slice(&chunk);
                             if audio_batch.len() >= LIVE_FRAME_TARGET_BYTES {
@@ -538,6 +561,18 @@ pub async fn spawn_gemini_live_stream(
                     if !audio_batch.is_empty() {
                         let frame = std::mem::take(&mut audio_batch);
                         let _ = active_sock.audio_tx.try_send(frame);
+                    } else if audio_since_fill
+                        && capture_enabled.load(Ordering::Relaxed)
+                        && last_pcm_at.elapsed() >= Duration::from_millis(350)
+                    {
+                        // 25ms of 16kHz 16-bit mono silence per tick (800 bytes), up to ~1.2s per quiet period.
+                        if synthetic_silence_ms < 1_200 {
+                            if active_sock.audio_tx.try_send(vec![0u8; 800]).is_ok() {
+                                synthetic_silence_ms += 25;
+                            }
+                        } else {
+                            audio_since_fill = false;
+                        }
                     }
                 }
                 maybe_ev = active_sock.events_rx.recv() => {
@@ -663,8 +698,9 @@ pub async fn spawn_gemini_live_stream(
                     if needs_prewarm && standby_ready.is_none() && standby_task.is_none() {
                         let key_bg = key.clone();
                         let cands_bg = candidates.clone();
+                        let glossary_bg = glossary.clone();
                         standby_task = Some(tokio::spawn(async move {
-                            connect_ready_live_socket(&key_bg, &cands_bg, vad_silence_ms).await
+                            connect_ready_live_socket(&key_bg, &cands_bg, vad_silence_ms, &glossary_bg).await
                         }));
                     }
 
@@ -728,7 +764,7 @@ mod tests {
 
     #[test]
     fn test_build_live_setup_payload() {
-        let payload = build_live_setup_payload("gemini-2.5-flash-native-audio-preview-12-2025", 480);
+        let payload = build_live_setup_payload("gemini-2.5-flash-native-audio-preview-12-2025", 480, "Ruruki, Veloce");
         let setup = payload.get("setup").unwrap();
         assert_eq!(
             setup.get("model").and_then(|v| v.as_str()),
@@ -746,6 +782,8 @@ mod tests {
             Some(600)
         );
         assert!(setup.get("contextWindowCompression").is_some());
+        let instr = setup["systemInstruction"]["parts"][0]["text"].as_str().unwrap();
+        assert!(instr.contains("Ruruki, Veloce"));
     }
 
     #[test]

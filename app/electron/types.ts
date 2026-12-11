@@ -40,6 +40,7 @@ export interface EngineConfig {
   vad_silence_ms: number;
   smart_sentence_merge: boolean;
   multi_speaker_enabled: boolean;
+  user_glossary: string;
 
   outgoing_dubbing_enabled: boolean;
   incoming_dubbing_enabled: boolean;
@@ -141,6 +142,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   vad_silence_ms: 450,
   smart_sentence_merge: true,
   multi_speaker_enabled: true,
+  user_glossary: '',
   outgoing_dubbing_enabled: false,
   incoming_dubbing_enabled: false,
   ptt_mode: false,

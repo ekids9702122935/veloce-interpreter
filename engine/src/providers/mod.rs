@@ -221,6 +221,7 @@ where
         recent_context,
         None,
         "",
+        false,
         on_partial,
     )
     .await
@@ -256,6 +257,7 @@ pub async fn stream_translate_text_with_options<F>(
     recent_context: &str,
     _draft_prefix: Option<&str>,
     glossary_hint: &str,
+    final_pass: bool,
     mut on_partial: F,
 ) -> Result<String>
 where
@@ -266,24 +268,32 @@ where
         return Ok(String::new());
     }
 
-    let sys = format!(
+    let mut sys = format!(
         "You are an expert simultaneous conference interpreter translating live spoken {source_lang} into natural, accurate, idiomatic {target_lang}. \
 Strict rules:\n\
 1. Translate ONLY the utterance inside <speech>...</speech>. Output ONLY the {target_lang} translation.\n\
 2. NEVER output quotes, bullets, asterisks, markdown, parentheses notes, or English explanations.\n\
-3. Infer context to silently correct obvious speech-to-text homophone errors (e.g. 'in no books' -> notebooks, 'typing/meaning' -> typing /meeting, lowercase brand names like 'notion' -> Notion) and smooth over minor ASR stutters so the translation captures the speaker's exact intended meaning.\n\
-4. Use <prior_context> and <glossary> strictly as background reference; NEVER translate or repeat <prior_context>."
+3. Silently correct obvious speech-to-text homophone errors (e.g. 'in no books' -> notebooks, lowercase brand names like 'notion' -> Notion). Terms in <glossary> are the speaker's correct spellings: if a word in the speech sounds like a glossary term, use the glossary term (keep it in its original spelling).\n\
+4. Use <prior_context> and <glossary> strictly as background reference; NEVER translate or repeat <prior_context>.\n\
+5. NEVER complete, extend, or guess. If the speech stops mid-sentence, translate only what was actually said and stop at the same point; do not invent an ending or any content that is not in <speech>.\n\
+6. If a part is garbled or you cannot tell what was said, write （聽不清） for that part instead of guessing; if the whole speech is unintelligible, output only （聽不清）."
     );
+    if final_pass {
+        sys.push_str(
+            "\n7. This is the FINAL pass over a finished sentence: <prior_context> holds the previous sentences from the same conversation, so use it to resolve pronouns, product names and terminology consistently. Be faithful and precise rather than fast.",
+        );
+    }
 
-    let mut user_payload = String::with_capacity(clean_src.len() + 260);
+    let ctx_cap = if final_pass { 360 } else { 180 };
+    let mut user_payload = String::with_capacity(clean_src.len() + 520);
     if !glossary_hint.trim().is_empty() {
-        let short_g: String = glossary_hint.chars().take(140).collect();
+        let short_g: String = glossary_hint.chars().take(480).collect();
         user_payload.push_str("<glossary>");
         user_payload.push_str(&short_g);
         user_payload.push_str("</glossary>\n");
     }
     if !recent_context.trim().is_empty() {
-        let short_ctx: String = recent_context.chars().take(180).collect();
+        let short_ctx: String = recent_context.chars().take(ctx_cap).collect();
         user_payload.push_str("<prior_context>");
         user_payload.push_str(&short_ctx);
         user_payload.push_str("</prior_context>\n");
@@ -662,6 +672,23 @@ pub fn detect_utterance_intent(original: &str, translated: &str) -> Option<Strin
 
 /// Extracts domain terminology, acronyms, and proper nouns (e.g. Kubernetes, Q3, GraphQL, SLA)
 /// so live translation & summary stay terminology-consistent throughout a session.
+/// Merges the user's own glossary (newline / comma separated) with auto-extracted terms.
+/// User terms come first so they are never the ones truncated by a prompt length cap.
+pub fn merge_glossaries(user_glossary: &str, auto_hint: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let sources = [user_glossary, auto_hint];
+    for src in sources {
+        for raw in src.split(|c| matches!(c, '\n' | '\r' | ',' | '，' | '、' | ';' | '；')) {
+            let t = raw.trim();
+            if t.is_empty() || out.iter().any(|e| e.eq_ignore_ascii_case(t)) {
+                continue;
+            }
+            out.push(t.to_string());
+        }
+    }
+    out.join(", ")
+}
+
 pub fn extract_glossary_terms(text: &str) -> Vec<String> {
     const COMMON_STOP: &[&str] = &[
         "The", "This", "That", "These", "Those", "What", "When", "Where", "Which", "Who", "Why",
@@ -953,7 +980,9 @@ pub fn looks_incomplete(text: &str) -> bool {
     let en_trailing_connectors = [
         " and", " but", " or", " so", " because", " that", " which", " who", " when", " while",
         " if", " to", " of", " in", " for", " with", " the", " a", " an", " my", " our", " your",
-        " is", " are", " was", " were",
+        " is", " are", " was", " were", " should", " will", " would", " can", " could", " must",
+        " may", " might", " then", " also", " at", " on", " by", " from", " as", " than",
+        " about", " just", " not",
     ];
     if en_trailing_connectors.iter().any(|suf| lower.ends_with(suf)) {
         return true;
@@ -1029,6 +1058,7 @@ mod tests {
     fn test_looks_incomplete() {
         assert!(looks_incomplete("We built the pipeline because"));
         assert!(looks_incomplete("其實這個系統主要是，"));
+        assert!(looks_incomplete("hold it for three seconds and it should"));
         assert!(!looks_incomplete("We built the pipeline in Rust."));
         assert!(!looks_incomplete("你今天過得怎麼樣？"));
     }
@@ -1074,6 +1104,13 @@ mod tests {
             detect_utterance_intent("Sounds great, I agree with that direction.", "聽起來很棒。"),
             None
         );
+    }
+
+    #[test]
+    fn test_merge_glossaries() {
+        let merged = merge_glossaries("Ruruki\nVeloce, notion", "Notion, Gemini");
+        assert_eq!(merged, "Ruruki, Veloce, notion, Gemini");
+        assert_eq!(merge_glossaries("", ""), "");
     }
 
     #[test]
