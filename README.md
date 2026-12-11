@@ -21,6 +21,19 @@ Veloce uses a Rust audio engine to capture system sound and your microphone, tra
 - **API usage stats**: local tracking of audio time and text volume per provider with optional prices for cost estimates; Deepgram can show its remaining balance. These are local estimates, not official bills.
 - **UI languages**: 繁體中文, 简体中文, English, 日本語, 한국어, Español.
 
+## Download
+
+Download the latest installer from the [Releases page](https://github.com/ekids9702122935/veloce-interpreter/releases):
+
+- `Veloce-Setup-x.y.z.exe`: installer (per-user, no admin rights needed; you can choose the folder).
+- `Veloce-x.y.z-x64.zip`: portable version, just unzip and run `Veloce.exe`.
+
+You do **not** need Node.js or Rust to use the installer; they are only needed to build from source. You still need your own API keys (see below).
+
+**About the Windows SmartScreen warning:** the installer is not code-signed yet, so Windows may show "Windows protected your PC". Click **More info → Run anyway** if you downloaded it from this repository's Releases page. Code signing requires a paid certificate or a signing service (for example a commercial OV/EV certificate, Microsoft's Trusted Signing, or SignPath for open-source projects), which this project may add later.
+
+The installed app keeps its data (settings, encrypted keys, meeting records) in `%APPDATA%\Veloce`; uninstalling does not delete it.
+
 ## Beginner tutorial
 
 ### 1. What you need
@@ -31,7 +44,7 @@ Veloce uses a Rust audio engine to capture system sound and your microphone, tra
 - At least one provider key (see step 3). The recommended pair is below.
 - Optional: [VB-CABLE](https://vb-audio.com/Cable/), only for the "speak for me" feature. Download it from the official site yourself; it is not bundled.
 
-### 2. Install and run
+### 2. Install and run from source (skip this if you use the installer)
 
 ```bash
 git clone https://github.com/ekids9702122935/veloce-interpreter.git

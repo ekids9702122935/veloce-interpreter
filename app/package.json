@@ -9,17 +9,12 @@
     "dev": "concurrently -k \"npm run dev:vite\" \"wait-on http://localhost:5173 && npm run dev:electron\"",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "vite build && npm run build:electron",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "dist": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
-    "ai-meeting-translator": "file:..",
-    "lucide-react": "^0.469.0",
-    "opencc-js": "^1.4.2",
     "pdf-parse": "^1.1.1",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "sql.js": "^1.12.0",
-    "zustand": "^5.0.2"
+    "sql.js": "^1.12.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -29,11 +24,66 @@
     "autoprefixer": "^10.4.20",
     "concurrently": "^9.1.0",
     "electron": "^33.2.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.24.2",
+    "lucide-react": "^0.469.0",
+    "opencc-js": "^1.4.2",
     "postcss": "^8.4.49",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
-    "wait-on": "^8.0.1"
+    "wait-on": "^8.0.1",
+    "zustand": "^5.0.2"
+  },
+  "description": "Veloce: local-first, bring-your-own-key two-way live interpreter for Windows meetings",
+  "author": "Veloce contributors",
+  "license": "Apache-2.0",
+  "build": {
+    "appId": "io.github.veloce.interpreter",
+    "productName": "Veloce",
+    "copyright": "Apache-2.0",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../engine/target/x86_64-pc-windows-gnu/release/engine.exe",
+        "to": "engine.exe"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Veloce-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "Veloce-Setup-${version}.${ext}"
+    }
   }
 }

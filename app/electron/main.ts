@@ -9,6 +9,7 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { SecretsStore } from './secrets';
 import { RustSidecar } from './sidecar';
 import { LocalStorage } from './storage';
@@ -99,7 +100,7 @@ function getWindowUrl(routeHash: string): string {
     return `http://localhost:5173/#/${routeHash}`;
   }
   const htmlPath = path.join(__dirname, '../dist/index.html');
-  return `file://${htmlPath}#/${routeHash}`;
+  return `${pathToFileURL(htmlPath).href}#/${routeHash}`;
 }
 
 function createOverlayWindow(): BrowserWindow {
@@ -494,7 +495,19 @@ function registerIpc(): void {
   );
 }
 
+// The installed app keeps its data in its own "Veloce" folder, separate from any development profile.
+if (app.isPackaged) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Veloce'));
+}
+
+// Only one Veloce at a time (two engines would fight over the audio devices and the data files).
+const gotInstanceLock = app.requestSingleInstanceLock();
+if (!gotInstanceLock) {
+  app.quit();
+}
+
 app.whenReady().then(async () => {
+  if (!gotInstanceLock) return;
   const userDataDir = app.getPath('userData');
   secretsStore = new SecretsStore(userDataDir);
   storage = new LocalStorage(userDataDir);

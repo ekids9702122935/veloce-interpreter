@@ -10,6 +10,7 @@
     "test:engine": "node scripts/run-cargo.mjs test --manifest-path engine/Cargo.toml --target x86_64-pc-windows-gnu",
     "dev": "npm run build:engine && npm --prefix app run dev",
     "build": "npm run build:engine:release && npm --prefix app run build",
-    "typecheck": "npm --prefix app run typecheck"
+    "typecheck": "npm --prefix app run typecheck",
+    "dist": "npm run build:engine:release && npm --prefix app run dist"
   }
 }

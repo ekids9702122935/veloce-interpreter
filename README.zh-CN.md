@@ -21,6 +21,19 @@ Veloce 用 Rust 写的音频引擎截取系统声音与麦克风，实时转写�
 - **API 用量统计**：在本机统计各服务的语音时间与文字量，可自填单价估算费用；Deepgram 可查找剩余余额。数字仅为本机估算，不是官方帐单。
 - **多国界面语言**：繁体中文、简体中文、English、日本语、한국어、Español。
 
+## 下载
+
+从 [Releases 页面](https://github.com/ekids9702122935/veloce-interpreter/releases) 下载最新版：
+
+- `Veloce-Setup-x.y.z.exe`：安装程序（只安装给目前用户，不需要系统管理员权限，可自选安装文件夹）。
+- `Veloce-x.y.z-x64.zip`：免安装版，解压缩后运行 `Veloce.exe` 即可。
+
+使用安装程序**不需要**安装 Node.js 或 Rust，那些只有从源代码建置时才需要。你仍然需要自备 API 密钥（见下方教学）。
+
+**关于 Windows SmartScreen 警告：** 安装程序目前还没有代码签章，Windows 可能显示「Windows 已保护您的电脑」。如果你是从本项目的 Releases 页面下载的，请点「**其他信息 → 仍要运行**」。代码签章需要付费凭证或签章服务（例如商用 OV／EV 凭证、Microsoft Trusted Signing，或开源项目可申请的 SignPath），之后可能会加入。
+
+安装版的数据（设置、加密后的密钥、会议纪录）存放在 `%APPDATA%\Veloce`，卸载不会删除。
+
 ## 新手教学
 
 ### 1. 你需要准备
@@ -31,7 +44,7 @@ Veloce 用 Rust 写的音频引擎截取系统声音与麦克风，实时转写�
 - 至少一组服务商密钥（见步骤 3），建议组合见下方。
 - 选用：[VB-CABLE](https://vb-audio.com/Cable/)，只有「替你发声」功能需要。请自行从官网下载安装，本项目不附带。
 
-### 2. 安装与启动
+### 2. 从源码安装与启动（不想自己编译请用上面的安装程序）
 
 ```bash
 git clone https://github.com/ekids9702122935/veloce-interpreter.git

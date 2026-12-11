@@ -1,0 +1,65 @@
+name: Release installer
+
+# Builds the Windows installer when a version tag (v1.2.3) is pushed and attaches it to a GitHub Release.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install Rust (GNU target, as used by the project scripts)
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Add MinGW to PATH
+        shell: pwsh
+        run: |
+          # The windows-latest image ships MinGW-w64; make sure gcc/ld are found by cargo.
+          if (Test-Path 'C:\mingw64\bin') { "C:\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append }
+          gcc --version
+
+      - name: Install app dependencies
+        run: npm --prefix app ci
+
+      - name: Type check and engine tests
+        run: |
+          npm run typecheck
+          npm run test:engine
+
+      - name: Build installer (engine + app)
+        run: npm run dist
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: veloce-windows
+          path: |
+            app/release/Veloce-Setup-*.exe
+            app/release/Veloce-*-x64.zip
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app/release/Veloce-Setup-*.exe
+            app/release/Veloce-*-x64.zip
+          generate_release_notes: true
