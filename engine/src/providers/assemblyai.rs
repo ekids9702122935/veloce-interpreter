@@ -59,7 +59,23 @@ fn keyterms(glossary: &str) -> Vec<String> {
 }
 
 const FORCE_ENDPOINT_AFTER_MS: u64 = 5000;
-const FORCE_STABLE_MS: u64 = 1200;
+const FORCE_STABLE_MS: u64 = 700;
+/// The audio must have been quiet for this long before a turn is cut, so no word spoken right after the cut is lost.
+const FORCE_QUIET_MS: u64 = 350;
+const QUIET_RMS: f32 = 350.0;
+
+fn chunk_rms(bytes: &[u8]) -> f32 {
+    let n = bytes.len() / 2;
+    if n == 0 {
+        return 0.0;
+    }
+    let mut sum = 0f64;
+    for c in bytes.chunks_exact(2) {
+        let v = i16::from_le_bytes([c[0], c[1]]) as f64;
+        sum += v * v;
+    }
+    (sum / n as f64).sqrt() as f32
+}
 
 fn normalize_for_dedupe(text: &str) -> String {
     text.chars()
@@ -253,6 +269,7 @@ pub async fn spawn_assemblyai_stream(
         let mut last_force = tokio::time::Instant::now();
         // The partial must stay unchanged for a moment before we cut the turn (a sentence that is still being
         // spoken, like "...idea notes." that later becomes "...idea capture.", must not be cut early).
+        let mut last_loud_at = tokio::time::Instant::now();
         let mut last_partial_text = String::new();
         let mut last_partial_changed = tokio::time::Instant::now();
         // Normalized text of the last committed turn, to drop partials/finals that only repeat its tail.
@@ -264,6 +281,9 @@ pub async fn spawn_assemblyai_stream(
                 maybe_pcm = pcm_rx.recv() => {
                     match maybe_pcm {
                         Some(bytes) => {
+                            if chunk_rms(&bytes) > QUIET_RMS {
+                                last_loud_at = tokio::time::Instant::now();
+                            }
                             pending.extend_from_slice(&bytes);
                             if pending.len() >= MIN_SEND_BYTES {
                                 let n = pending.len().min(MAX_SEND_BYTES) & !1;
@@ -285,8 +305,10 @@ pub async fn spawn_assemblyai_stream(
                             && t0.elapsed() >= std::time::Duration::from_millis(FORCE_ENDPOINT_AFTER_MS)
                             && last_force.elapsed() >= std::time::Duration::from_millis(1500)
                             && last_partial_changed.elapsed() >= std::time::Duration::from_millis(FORCE_STABLE_MS)
+                            && last_loud_at.elapsed() >= std::time::Duration::from_millis(FORCE_QUIET_MS)
                         {
                             last_force = tokio::time::Instant::now();
+                            tracing::info!("AssemblyAI: ForceEndpoint sent");
                             turn_started = None;
                             last_partial_complete = false;
                             if write.send(Message::Text("{\"type\":\"ForceEndpoint\"}".into())).await.is_err() {
@@ -316,10 +338,12 @@ pub async fn spawn_assemblyai_stream(
                                     .unwrap_or(false);
                                 // Words that were just committed show up again as a trailing partial or a repeated
                                 // final: drop them instead of producing a duplicate line.
-                                if recent && norm.chars().count() >= 12 && last_final_norm.contains(&norm) {
+                                if recent && norm.chars().count() >= 20 && last_final_norm.contains(&norm) {
+                                    tracing::info!("AssemblyAI: dropped repeat of last committed turn ({} chars, final={})", norm.chars().count(), ev.is_final);
                                     continue;
                                 }
                                 if ev.is_final {
+                                    tracing::info!("AssemblyAI final: {}", ev.text.chars().take(80).collect::<String>());
                                     turn_started = None;
                                     last_partial_complete = false;
                                     last_final_norm = norm;
