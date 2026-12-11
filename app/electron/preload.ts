@@ -21,6 +21,8 @@ export const electronApi = {
     ipcRenderer.invoke('overlay:set-opacity', opacity),
   setOverlayContentProtection: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke('overlay:set-content-protection', enabled),
+  setOverlayPanelOpen: (open: boolean, extra: number): Promise<void> =>
+    ipcRenderer.invoke('overlay:set-panel-open', open, extra),
   setOverlayMode: (mode: 'panel' | 'subtitle'): Promise<'panel' | 'subtitle'> =>
     ipcRenderer.invoke('overlay:set-mode', mode),
   toggleOverlay: (): Promise<void> => ipcRenderer.invoke('overlay:toggle'),

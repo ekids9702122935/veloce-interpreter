@@ -85,8 +85,9 @@ function formatTimeHHMM(ts: number): string {
   });
 }
 
-// Lines still waiting for a final translation stay in view for at most this long.
-const PENDING_HOLD_MS = 20000;
+// A line still being translated holds the scroll position only this briefly; after that
+// the view follows the newest content again.
+const PENDING_HOLD_MS = 2500;
 
 const STANCE_OPTIONS: { id: ReplyStance; label: string }[] = [
   { id: 'agree', label: '同意' },
@@ -165,9 +166,6 @@ export const OverlayApp: React.FC = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [replyUnseen, setReplyUnseen] = useState(false);
-  const [wrapW, setWrapW] = useState(0);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const wide = wrapW >= 640;
 
   const parsedReply = useMemo(() => parseStructuredReply(replyText), [replyText]);
 
@@ -190,7 +188,12 @@ export const OverlayApp: React.FC = () => {
 
   useEffect(() => {
     const el = feedContainerRef.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (el && isPinnedToBottomRef.current) {
+      // After the brief hold expires, follow the newest content even if nothing else arrives.
+      timer = setTimeout(() => {
+        if (isPinnedToBottomRef.current) el.scrollTop = el.scrollHeight;
+      }, PENDING_HOLD_MS + 100);
       requestAnimationFrame(() => {
         // Never push a line out of view before its final translation has arrived:
         // hold the view at the oldest unfinished line (ignoring stale ones).
@@ -210,6 +213,9 @@ export const OverlayApp: React.FC = () => {
         el.scrollTop = bottom;
       });
     }
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [transcripts]);
 
   const handleCopyReply = async () => {
@@ -287,13 +293,8 @@ export const OverlayApp: React.FC = () => {
           : 'AI 面板 · 重點 / 提問';
 
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setWrapW(el.clientWidth));
-    ro.observe(el);
-    setWrapW(el.clientWidth);
-    return () => ro.disconnect();
-  }, [overlayMode]);
+    void window.api.setOverlayPanelOpen(sidebarOpen, 330);
+  }, [sidebarOpen]);
 
   useEffect(() => {
     if (replyText && !sidebarOpen) setReplyUnseen(true);
@@ -520,7 +521,7 @@ export const OverlayApp: React.FC = () => {
 
   return (
     <div
-      className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0f0f12]/95 text-zinc-100 shadow-2xl backdrop-blur-xl"
+      className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0f0f12] text-zinc-100 shadow-2xl backdrop-blur-xl"
       style={{ opacity: overlayOpacity }}
     >
       {/* Title bar: large drag area + window controls */}
@@ -877,7 +878,7 @@ export const OverlayApp: React.FC = () => {
                   透明度
                   <input
                     type="range"
-                    min={0.4}
+                    min={0.6}
                     max={1}
                     step={0.05}
                     value={overlayOpacity}
@@ -991,11 +992,12 @@ export const OverlayApp: React.FC = () => {
       </div>
 
       {/* Main area: translation feed (primary) + AI sidebar / strip overlaying it */}
-      <div ref={wrapRef} className="relative flex min-h-[150px] flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-h-[150px] flex-1 flex-row overflow-hidden">
+        <div className="relative flex min-w-0 flex-1 flex-col">
         <div
           ref={feedContainerRef}
           onScroll={handleFeedScroll}
-          className={`flex-1 overflow-y-auto px-4 py-3 ${sidebarOpen ? '' : 'pb-12'}`}
+          className="flex-1 overflow-y-auto px-4 py-3"
         >
           {transcripts.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center space-y-1.5 text-center text-xs text-zinc-500">
@@ -1093,7 +1095,7 @@ export const OverlayApp: React.FC = () => {
         {!sidebarOpen && (
           <button
             onClick={() => openAiPanel()}
-            className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-xl border border-white/15 bg-[#17171b]/95 px-3 py-2 text-left text-[12px] shadow-xl backdrop-blur hover:border-white/30"
+            className="m-2 flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-[#17171b] px-3 py-2 text-left text-[12px] hover:border-white/30"
             title="展開 AI 面板 (Ctrl+Space)"
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
@@ -1101,16 +1103,11 @@ export const OverlayApp: React.FC = () => {
             <ChevronUp className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
           </button>
         )}
+        </div>
 
-        {/* AI panel: right sidebar when wide, bottom sheet when narrow (overlays, never squeezes) */}
+        {/* AI panel: always on the right; opening it widens the window instead of covering text */}
         {sidebarOpen && (
-          <div
-            className={`absolute z-20 flex flex-col border-white/15 bg-[#121216]/97 shadow-2xl backdrop-blur-xl ${
-              wide
-                ? 'inset-y-0 right-0 w-[330px] border-l'
-                : 'inset-x-0 bottom-0 max-h-[68%] rounded-t-2xl border-t'
-            }`}
-          >
+          <div className="flex w-[330px] shrink-0 flex-col border-l border-white/15 bg-[#121216]">
             <div className="flex shrink-0 items-center gap-1 border-b border-white/10 px-2 py-1.5">
               <div className="flex items-center rounded-full border border-white/10 bg-zinc-900/90 p-0.5 text-[11px]">
                 {aiTabs.map((tab) => {
@@ -1136,7 +1133,7 @@ export const OverlayApp: React.FC = () => {
                 className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
                 title="收合 (Ctrl+Space)"
               >
-                {wide ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                <ChevronRight className="h-4 w-4" />
               </button>
             </div>
 

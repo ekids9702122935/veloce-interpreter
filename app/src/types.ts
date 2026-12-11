@@ -119,6 +119,7 @@ export interface ElectronApiBridge {
   setOverlayClickThrough: (enabled: boolean) => Promise<void>;
   setOverlayOpacity: (opacity: number) => Promise<void>;
   setOverlayContentProtection: (enabled: boolean) => Promise<void>;
+  setOverlayPanelOpen: (open: boolean, extra: number) => Promise<void>;
   setOverlayMode: (mode: 'panel' | 'subtitle') => Promise<'panel' | 'subtitle'>;
   toggleOverlay: () => Promise<void>;
   minimizeOverlay: () => Promise<void>;

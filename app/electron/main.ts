@@ -247,6 +247,24 @@ function registerIpc(): void {
     }
   });
 
+  // Widen/narrow the panel window when the AI sidebar opens/closes so it never covers the transcript.
+  let panelExtra = 0;
+  ipcMain.handle('overlay:set-panel-open', (_e, open: boolean, extra: number) => {
+    if (!overlayWin || overlayWin.isDestroyed() || overlayMode !== 'panel') return;
+    const b = overlayWin.getBounds();
+    const wa = screen.getDisplayMatching(b).workArea;
+    if (open && panelExtra === 0) {
+      const width = Math.min(b.width + extra, wa.width);
+      const x = Math.max(wa.x, Math.min(b.x, wa.x + wa.width - width));
+      panelExtra = width - b.width;
+      overlayWin.setBounds({ ...b, x, width }, true);
+    } else if (!open && panelExtra > 0) {
+      const width = Math.max(360, b.width - panelExtra);
+      panelExtra = 0;
+      overlayWin.setBounds({ ...b, width }, true);
+    }
+  });
+
   ipcMain.handle('overlay:set-mode', (_e, mode: 'panel' | 'subtitle') => {
     if (!overlayWin || overlayWin.isDestroyed()) {
       overlayWin = createOverlayWindow();
