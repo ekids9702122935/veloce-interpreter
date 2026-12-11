@@ -90,6 +90,8 @@ interface AppState {
   overlayMode: 'panel' | 'subtitle';
   subtitleFontSize: 'normal' | 'large';
   subtitleShowOriginal: boolean;
+  aiAssistEnabled: boolean;
+  toggleAiAssist: () => void;
 
   init: () => Promise<void>;
   updateConfig: (patch: Partial<EngineConfig>) => Promise<void>;
@@ -133,6 +135,14 @@ let lastReplyTriggeredAt = 0;
 function sendWs(payload: Record<string, unknown>): void {
   if (wsInstance && wsInstance.readyState === WebSocket.OPEN) {
     wsInstance.send(JSON.stringify(payload));
+  }
+}
+
+function loadAiAssistEnabled(): boolean {
+  try {
+    return localStorage.getItem('veloce.aiAssistEnabled') !== '0';
+  } catch {
+    return true;
   }
 }
 
@@ -190,6 +200,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   overlayMode: 'panel',
   subtitleFontSize: 'normal',
   subtitleShowOriginal: true,
+  aiAssistEnabled: loadAiAssistEnabled(),
 
   init: async () => {
     if (initialized) return;
@@ -302,7 +313,12 @@ export const useAppStore = create<AppState>((set, get) => ({
                   /[?？]$/.test(fullEntry.translated.trim())) &&
                 (wordCount >= 5 || fullEntry.original.trim().length >= 14);
 
-              if (isFinal && fullEntry.speaker === 'remote' && isClearQuestion) {
+              if (
+                get().aiAssistEnabled &&
+                isFinal &&
+                fullEntry.speaker === 'remote' &&
+                isClearQuestion
+              ) {
                 const stateNow = get();
                 const recentlyGenerated =
                   Boolean(stateNow.replyText) && Date.now() - lastReplyTriggeredAt < 10_000;
@@ -498,6 +514,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   triggerReply: async (opts = {}) => {
+    // Explicit 'translate' (user typed Chinese to convert) still works when AI suggestions are off.
+    if (!get().aiAssistEnabled && opts.action !== 'translate') return;
     const cfg = get().config;
     const mode = cfg?.copilot_mode ?? 'interview';
     const action = opts.action ?? 'reply';
@@ -698,6 +716,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((prev) => ({
       subtitleFontSize: prev.subtitleFontSize === 'normal' ? 'large' : 'normal',
     }));
+  },
+
+  toggleAiAssist: () => {
+    const next = !get().aiAssistEnabled;
+    try {
+      localStorage.setItem('veloce.aiAssistEnabled', next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    set(
+      next
+        ? { aiAssistEnabled: true }
+        : { aiAssistEnabled: false, showReplyCard: false, detectedPromptEntry: null },
+    );
   },
 
   toggleSubtitleShowOriginal: () => {

@@ -135,6 +135,8 @@ export const OverlayApp: React.FC = () => {
     overlayMode,
     subtitleFontSize,
     subtitleShowOriginal,
+    aiAssistEnabled,
+    toggleAiAssist,
     startSession,
     stopSession,
     updateConfig,
@@ -611,7 +613,28 @@ export const OverlayApp: React.FC = () => {
             })}
           </div>
 
+          {/* Master switch: AI reply suggestions on/off */}
+          <button
+            onClick={toggleAiAssist}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-semibold transition ${
+              aiAssistEnabled
+                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                : 'border-white/15 bg-zinc-900 text-zinc-500'
+            }`}
+            title={
+              aiAssistEnabled
+                ? 'AI 輔助回應：開啟中（點擊關閉，關閉後不會產生任何回應建議）'
+                : 'AI 輔助回應：已關閉（點擊開啟）'
+            }
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${aiAssistEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`}
+            />
+            AI 輔助 {aiAssistEnabled ? '開' : '關'}
+          </button>
+
           {/* Gold Prompt Pill (提示 ✨) */}
+          {aiAssistEnabled && (
           <button
             onClick={() => {
               if (!showReplyCard) {
@@ -634,6 +657,7 @@ export const OverlayApp: React.FC = () => {
             <span>提示</span>
             <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
           </button>
+          )}
         </div>
       </div>
 
@@ -731,7 +755,7 @@ export const OverlayApp: React.FC = () => {
               )}
             </button>
 
-            <button
+            {aiAssistEnabled && (<button
               onClick={() =>
                 config &&
                 void updateConfig({
@@ -747,7 +771,7 @@ export const OverlayApp: React.FC = () => {
             >
               <Zap className="h-2.5 w-2.5 shrink-0" />
               <span>自動提詞</span>
-            </button>
+            </button>)}
 
             <button
               onClick={() =>
@@ -960,7 +984,7 @@ export const OverlayApp: React.FC = () => {
                           ~{Math.round(t.pitch_hz)}Hz
                         </span>
                       ) : null}
-                      {isRemote && t.intent === 'question' && (
+                      {aiAssistEnabled && isRemote && t.intent === 'question' && (
                         <button
                           onClick={() =>
                             void triggerReply({
@@ -977,7 +1001,7 @@ export const OverlayApp: React.FC = () => {
                           提問
                         </button>
                       )}
-                      {isRemote && t.intent === 'objection' && (
+                      {aiAssistEnabled && isRemote && t.intent === 'objection' && (
                         <button
                           onClick={() =>
                             void triggerReply({
@@ -1042,7 +1066,7 @@ export const OverlayApp: React.FC = () => {
                       ) : null}
 
                       {/* Gold Quick-Reply Button (↳) */}
-                      {isRemote && (t.original || t.translated) && (
+                      {aiAssistEnabled && isRemote && (t.original || t.translated) && (
                         <button
                           onClick={() =>
                             void triggerReply({
@@ -1228,6 +1252,7 @@ export const OverlayApp: React.FC = () => {
         </div>
 
         {/* Quick Stance Pills Row: ⇄ | 同意 | 提出異議 | 澄清 | 追問 */}
+        {aiAssistEnabled && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             onClick={() =>
@@ -1269,8 +1294,10 @@ export const OverlayApp: React.FC = () => {
           })}
         </div>
 
+        )}
+
         {/* Queued New Question Banner (prevents yanking text while user is mid-reading!) */}
-        {detectedPromptEntry && (
+        {aiAssistEnabled && detectedPromptEntry && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 text-amber-200">
               <Zap className="h-3.5 w-3.5 shrink-0 text-amber-300" />
