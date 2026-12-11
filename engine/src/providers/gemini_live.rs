@@ -25,8 +25,8 @@ const CANDIDATE_LIVE_MODELS: &[&str] = &[
 
 /// Batch ~30ms of 16kHz 16-bit mono PCM (16_000 * 2 * 0.03 = 960 bytes) per WebSocket frame for snappier first-word latency.
 const LIVE_FRAME_TARGET_BYTES: usize = 960;
-/// Keep 6.0s of recent 16kHz 16-bit mono PCM (64,000 bytes) for seamless hot-swap overlap & stall replay.
-const PREROLL_RING_MAX_BYTES: usize = 192_000;
+/// Keep 12.0s of recent 16kHz 16-bit mono PCM (64,000 bytes) for seamless hot-swap overlap & stall replay.
+const PREROLL_RING_MAX_BYTES: usize = 384_000;
 /// Overlap 1.25s (40,000 bytes) on hot-swaps so any sentence started during TurnComplete's 600ms server VAD window is replayed from its leading silence!
 const HOTSWAP_OVERLAP_BYTES: usize = 40_000;
 /// Pre-warm a fresh standby WebSocket at 38s (or 6 completed turns) and only swap during genuine local VAD silence (`!in_vad`) so active sentences are never clipped.
@@ -43,7 +43,11 @@ const FORCE_SWAP_OVERLAP_BYTES: usize = 24_000;
 /// Swap sockets in a pause only after the speaker has been quiet this long, so the old socket's
 /// not-yet-transcribed audio is never thrown away by a mid-sentence breath.
 const SWAP_QUIET_MS: u128 = 400;
-const STALL_WATCHDOG_MS: u128 = 4_000;
+const STALL_WATCHDOG_MS: u128 = 6_000;
+/// A fresh socket first digests a burst of replayed audio, so give it a longer leash before calling it stalled
+/// (otherwise a recovery immediately triggers another recovery).
+const STALL_GRACE_AFTER_SWAP_MS: u128 = 10_000;
+const STALL_WATCHDOG_AFTER_SWAP_MS: u128 = 12_000;
 /// On a stall recovery, replay everything the dead socket never answered (the whole stall window plus margin),
 /// otherwise the first seconds of the stalled speech are lost for good.
 const STALL_REPLAY_BYTES: usize = ((STALL_WATCHDOG_MS as usize + 1_500) * 32) as usize;
@@ -516,6 +520,8 @@ pub async fn spawn_gemini_live_stream(
         let mut synthetic_silence_ms: u64 = 0;
         let mut quiet_since: Option<Instant> = Some(Instant::now());
         let mut draining: Option<(LiveSocketSession, Instant)> = None;
+        let mut seen_sock_connected_at = active_sock.connected_at;
+        let mut swap_seen_at = Instant::now();
 
         loop {
             if stop_flag.load(Ordering::Relaxed) {
@@ -761,6 +767,11 @@ pub async fn spawn_gemini_live_stream(
                             old.shutdown();
                         }
                     }
+                    if active_sock.connected_at != seen_sock_connected_at {
+                        seen_sock_connected_at = active_sock.connected_at;
+                        swap_seen_at = Instant::now();
+                        speech_unanswered_since = None;
+                    }
                     let age_secs = active_sock.connected_at.elapsed().as_secs();
                     let in_vad = vad_active.load(Ordering::Relaxed);
                     if in_vad {
@@ -804,7 +815,12 @@ pub async fn spawn_gemini_live_stream(
                     // with ZERO server transcription response, immediately self-heal & replay last 1.6s audio!
                     if in_vad {
                         let since = *speech_unanswered_since.get_or_insert_with(Instant::now);
-                        if since.elapsed().as_millis() >= STALL_WATCHDOG_MS {
+                        let stall_limit = if swap_seen_at.elapsed().as_millis() < STALL_GRACE_AFTER_SWAP_MS {
+                            STALL_WATCHDOG_AFTER_SWAP_MS
+                        } else {
+                            STALL_WATCHDOG_MS
+                        };
+                        if since.elapsed().as_millis() >= stall_limit {
                             tracing::warn!("Gemini Live stall detected ({}ms unanswered VAD), recovering with audio replay!", since.elapsed().as_millis());
                             speech_unanswered_since = None;
                             if let Some(sb) = standby_ready.take() {
