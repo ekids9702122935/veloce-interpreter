@@ -1,56 +1,132 @@
 # Veloce
 
-> 本機優先、自帶金鑰（BYOK）的 Windows 雙向即時口譯工具：聽懂對方、替你發聲，會後幫你整理。
-> A local-first, bring-your-own-key, two-way live interpreter for Windows meetings.
+**English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
 
-Veloce 用 Rust 寫的音訊引擎擷取系統聲音與麥克風，即時轉寫翻譯成雙語字幕；需要時再用 AI 語音把你的話翻成對方語言，透過虛擬麥克風送進會議。它不需要加入會議的機器人，任何會議軟體都能用。
+> A local-first, **bring-your-own-API-key (BYOK)** two-way live interpreter for Windows meetings: it understands the other side, speaks for you, and writes up the meeting afterwards.
 
-## 特色
+Veloce uses a Rust audio engine to capture system sound and your microphone, transcribes and translates it live into bilingual subtitles, and can turn your words into the other party's language with AI speech through a virtual microphone. It does not join meetings as a bot, so it works with any meeting software.
 
-- **雙向口譯**：對方的話翻成你的語言顯示成字幕或在耳機播放；你的話翻成對方語言，以 AI 語音送進會議（需 VB-CABLE）。
-- **Rust 音訊引擎**：WASAPI process loopback 擷取時會排除本程式自己的聲音，避免回音；內建 VAD 斷句與多講者分辨。
-- **服務商可自由混搭**：語音辨識可選 Gemini Live、Deepgram Nova-3、AssemblyAI Streaming、OpenAI Whisper（Deepgram 與 AssemblyAI 支援自訂詞彙表）；LLM 可選 Gemini、OpenAI、Groq 或本機 Ollama；TTS 可選 Gemini、Cartesia、OpenAI。
-- **資料留在本機**：會議紀錄與知識庫存在本機 SQLite，API 金鑰以 Windows 系統加密保存。除了你選用的 AI 服務商，不會傳到任何伺服器。
-- **個人知識庫（RAG）**：匯入履歷、簡報或專案文件，回覆建議會參考這些內容。
-- **即時草稿與定稿**：先以淡色顯示即時草稿，句子結束後再帶前後文重新翻譯並取代草稿。支援自訂詞彙表與「聽成 A|B」替換規則。
-- **會後整理**：會議模式產出摘要、決議、待辦與結構化紀錄；面試模式另外提供你自己發言的文法與用語建議。報告與 Markdown 匯出會使用介面語言。
-- **API 用量統計**：在本機統計各服務的語音時間與文字量，可自填單價估算費用；Deepgram 可查詢剩餘餘額。數字僅為本機估算，不是官方帳單。
-- **多國介面語言**：繁體中文、簡體中文、English、日本語、한국어、Español。
+> **You bring your own API keys.** Veloce has no account system and no server of its own. You create keys with the AI providers you want to use (many offer a free tier or trial credit; check each provider's current terms), paste them into Veloce, and usage is billed by those providers directly to you. Keys are stored encrypted on your PC.
 
-## 系統需求
+## Features
 
-- Windows 10/11 x64
-- Node.js 20+、Rust（`x86_64-pc-windows-gnu` toolchain）
-- 至少一組 AI 服務商的 API 金鑰（例如 Gemini）
-- 選用：[VB-CABLE](https://vb-audio.com/Cable/)（只有「替你發聲」功能需要，請自行從官網下載安裝，本專案不附帶）
+- **Two-way interpreting**: the other party's speech becomes subtitles or is read to your headphones in your language; your speech can be translated and spoken into the meeting (needs VB-CABLE).
+- **Rust audio engine**: WASAPI process loopback excludes Veloce's own sound to avoid echo; built-in VAD sentence splitting and multi-speaker separation.
+- **Mix and match providers**: speech recognition via Gemini Live, Deepgram Nova-3, AssemblyAI Streaming or OpenAI Whisper (Deepgram and AssemblyAI use your custom glossary); LLM via Gemini, OpenAI, Groq or local Ollama; TTS via Gemini, Cartesia or OpenAI.
+- **Live draft, then final**: a dimmed draft translation appears immediately; when the sentence ends it is re-translated with the previous sentences as context and replaces the draft. Custom glossary with "heard as A|B" replacement rules.
+- **Local data**: meeting records and your knowledge base live in a local SQLite file; API keys are encrypted with Windows. Nothing is sent anywhere except to the providers you choose.
+- **Personal knowledge base (RAG)**: import a résumé, slides or project docs so reply suggestions can use them.
+- **Meeting and interview planning**: a home page for planning sessions with agenda, background and reference documents.
+- **After-meeting reports**: meeting mode produces a summary, decisions, action items and structured minutes; interview mode adds grammar and wording feedback on **your own** speech. Reports and Markdown export follow the UI language.
+- **API usage stats**: local tracking of audio time and text volume per provider with optional prices for cost estimates; Deepgram can show its remaining balance. These are local estimates, not official bills.
+- **UI languages**: 繁體中文, 简体中文, English, 日本語, 한국어, Español.
 
-## 快速開始
+## Beginner tutorial
+
+### 1. What you need
+
+- Windows 10/11 x64.
+- Node.js 20+ ([nodejs.org](https://nodejs.org)).
+- Rust with the `x86_64-pc-windows-gnu` toolchain ([rustup.rs](https://rustup.rs)). Only needed because you build from source.
+- At least one provider key (see step 3). The recommended pair is below.
+- Optional: [VB-CABLE](https://vb-audio.com/Cable/), only for the "speak for me" feature. Download it from the official site yourself; it is not bundled.
+
+### 2. Install and run
 
 ```bash
+git clone https://github.com/ekids9702122935/veloce-interpreter.git
+cd veloce-interpreter
 npm --prefix app install
-npm run dev      # 編譯引擎並啟動開發模式
-npm run build    # 正式版建置
+npm run dev      # builds the engine and starts development mode
 ```
 
-啟動後在主控台填入 API 金鑰，按懸浮窗左上角的 ▶ 開始。
+`npm run build` makes a production build. On first launch, if no key is configured, the settings window opens by itself.
 
-## 架構
+### 3. Get your API keys
+
+You do not need all of these. Pick the recommended setup or whatever you already have.
+
+| Provider | Used for | Where to get a key |
+| --- | --- | --- |
+| Google Gemini | Translation, AI replies, reports (and optional speech) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| AssemblyAI | Speech recognition (best accuracy in our testing) | [assemblyai.com/dashboard](https://www.assemblyai.com/dashboard/signup) |
+| Deepgram | Speech recognition (low latency) | [console.deepgram.com](https://console.deepgram.com/signup) |
+| Groq | Fast, cheap LLM alternative | [console.groq.com/keys](https://console.groq.com/keys) |
+
+Treat keys like passwords: never post them in chat, issues or screenshots. If one leaks, delete it in the provider's console and create a new one.
+
+### 4. Paste keys and choose providers
+
+1. Open the settings window (the gear button on the floating window) and go to **API & model settings**.
+2. Paste each key into its field and press the matching **Test** button. A green message means it works.
+3. Choose the speech-recognition provider from the dropdown and keep **Gemini** as the translation (LLM) provider.
+
+**Recommended setup:** AssemblyAI Streaming for speech recognition + Gemini for translation. With only a Gemini key you can start with Gemini Live, but recognition quality on long speech is less steady.
+
+### 5. Audio source
+
+In the **Audio & VB-CABLE wizard** tab choose the speaker whose sound should be captured and, if you want to be interpreted too, your microphone. VB-CABLE is only needed if you want AI speech to flow into your meeting app as a microphone.
+
+### 6. Plan (optional) and start
+
+- On the **Home** tab you can create a meeting or interview plan (title, participants, agenda, background, reference documents). The content is added to the AI's context.
+- Press **Start as floating panel** or **Start as subtitle mode**, or **Start now** to skip planning. You can also press the ▶ button on the floating window.
+- **Panel mode** shows bilingual transcript plus the AI panel (Reply / Notes / Ask). **Subtitle mode** shows only translated lines at the bottom of the screen; unfinished sentences stay visible until their final translation has been shown for a readable time.
+
+### 7. During the meeting
+
+- Dimmed italic text is a **draft**; it is replaced by the final translation when the sentence ends.
+- Shortcuts: `Ctrl+Shift+S` panel/subtitle switch, `Ctrl+Shift+H` show/hide window, `Ctrl+Shift+Space` AI reply suggestion, `Ctrl+Space` expand/collapse the AI panel, `Ctrl+Enter` reply to the latest question, `Ctrl+Shift+D` toggle speak-for-me, `Ctrl+Shift+L` toggle headphone interpreting.
+- Use the mode switch on the floating window to choose **Meeting** or **Interview practice**.
+
+### 8. Glossary: fix names and terms
+
+In **API & model settings** find the glossary box. One entry per line (commas also separate plain terms):
 
 ```
-app/      Electron + React（Vite、Tailwind、zustand）介面、本機儲存、金鑰管理
-engine/   Rust 音訊引擎：擷取、DSP/VAD、服務商串接，透過本機 WebSocket 與 app 溝通
-scripts/  建置與冒煙測試腳本
+Veloce
+Q3 roadmap
+Ruruki=Rorelief|Ruraleaf|Robert Lee
 ```
 
-## 負責任的使用
+- A plain term is sent to Deepgram/AssemblyAI as a hint and to the translator as the correct spelling.
+- `Correct=heard1|heard2` rewrites the misheard spellings to the correct one after recognition (case-insensitive, whole words for Latin text).
 
-- **告知與同意**：使用 AI 語音代為發言或錄下逐字稿前，請先告知其他與會者。部分國家或地區錄音須取得所有人同意。
-- **隱私模式**：懸浮窗可設定為分享畫面時不顯示（預設關閉），用途是保護你的筆記與個人資料不被分享出去。請勿用於面試、考試或任何禁止外部協助的場合。
-- **面試練習模式**是給你模擬面試、練習回答用的。
-- 使用各 AI 服務時，請遵守該服務商的使用條款。
+### 9. After the meeting
 
-## 授權
+Open **Meeting history**, pick a meeting and press **Generate meeting minutes** (meeting mode) or **Generate interview review** (interview mode). You can export everything to Markdown. The interview review only analyses your own microphone lines.
 
-本專案採用 [Apache License 2.0](LICENSE) 授權。第三方套件的授權請見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+### 10. Usage stats
 
-本專案為獨立開發，與任何商業會議翻譯產品無關聯，也未經其授權或背書。文中提及的產品名稱與商標屬於各自的所有者。
+At the top of **API & model settings**, **API usage statistics** shows audio time and text volume per provider for this session and cumulative. Fill in a unit price to see a cost estimate, or leave it empty to show amounts only. **Reset statistics** clears the totals. Only Deepgram offers a balance lookup; for other providers check their consoles.
+
+## Troubleshooting
+
+- **A key test fails / "rejected this API key"**: re-copy the key without spaces and check you chose the matching provider. AssemblyAI reports a bad key right after connecting.
+- **Deepgram balance shows 403**: the key lacks billing permission. Create a key with the Admin or Owner role, or just read the balance in the Deepgram console. Recognition still works.
+- **No subtitles at all**: check the capture device in the audio tab, that audio is actually playing through the selected output, and the Windows microphone privacy setting.
+- **Translation shows up late**: try AssemblyAI or Deepgram instead of Gemini Live, and keep the glossary short. Network speed matters too.
+- **The same words appear twice or text is missing**: update to the latest version; if it persists, note the time and the provider and open an issue (do not include keys).
+- **"Speak for me" is silent**: install VB-CABLE and select it as the microphone in your meeting app.
+- **Engine error at startup**: make sure Node.js and the Rust `x86_64-pc-windows-gnu` toolchain are installed and run `npm run dev` again.
+
+## Architecture
+
+```
+app/      Electron + React (Vite, Tailwind, zustand) UI, local storage, key management
+engine/   Rust audio engine: capture, DSP/VAD, provider integrations, talks to the app over a local WebSocket
+scripts/  build and smoke-test scripts
+```
+
+## Responsible use
+
+- **Notice and consent**: tell other participants before using AI speech to speak for you or recording a transcript. Some jurisdictions require everyone's consent to record.
+- **Privacy mode**: the floating window can be hidden from screen sharing (off by default) to protect your notes and personal data. Do not use Veloce in interviews, exams or any setting that forbids outside assistance.
+- **Interview practice mode** is for rehearsing interviews and practicing answers.
+- Follow each AI provider's terms of service.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Third-party licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This project is independent and is not affiliated with, authorized or endorsed by any commercial meeting-translation product. Product names and trademarks mentioned belong to their owners.
