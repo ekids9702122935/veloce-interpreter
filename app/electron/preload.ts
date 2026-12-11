@@ -24,6 +24,8 @@ export const electronApi = {
   setOverlayMode: (mode: 'panel' | 'subtitle'): Promise<'panel' | 'subtitle'> =>
     ipcRenderer.invoke('overlay:set-mode', mode),
   toggleOverlay: (): Promise<void> => ipcRenderer.invoke('overlay:toggle'),
+  minimizeOverlay: (): Promise<void> => ipcRenderer.invoke('overlay:minimize'),
+  quitApp: (): Promise<void> => ipcRenderer.invoke('app:quit'),
   openDashboard: (): Promise<void> => ipcRenderer.invoke('dashboard:open'),
   openExternalUrl: (url: string): Promise<void> =>
     ipcRenderer.invoke('shell:open-external', url),

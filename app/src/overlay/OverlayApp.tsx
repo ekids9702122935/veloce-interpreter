@@ -11,11 +11,13 @@ import {
   Ear,
   Eye,
   EyeOff,
+  GripHorizontal,
   HelpCircle,
   Languages,
   Lock,
   Mic,
   MicOff,
+  Minus,
   PanelRight,
   Play,
   RefreshCw,
@@ -329,6 +331,13 @@ export const OverlayApp: React.FC = () => {
               <PanelRight className="h-3 w-3" />
               完整面板
             </button>
+            <button
+              onClick={() => void window.api.quitApp()}
+              className="rounded-full p-1 text-slate-300 hover:bg-rose-500/30 hover:text-rose-200"
+              title="關閉 Veloce"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
         </div>
 
@@ -407,10 +416,67 @@ export const OverlayApp: React.FC = () => {
       className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0f0f12]/95 text-zinc-100 shadow-2xl backdrop-blur-xl"
       style={{ opacity: overlayOpacity }}
     >
-      {/* Top Dark-Glass Header Bar (Draggable, strictly single-line horizontal) */}
-      <div className="app-drag flex items-center justify-between gap-1.5 border-b border-white/10 bg-[#18181c]/90 px-2.5 py-2">
+      {/* Title bar: large drag area + window controls */}
+      <div className="app-drag flex h-8 shrink-0 cursor-move items-center gap-2 border-b border-white/10 bg-[#202026]/95 pl-3 pr-1.5">
+        <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+        <span className="flex-1 select-none truncate text-[11px] font-semibold tracking-wide text-zinc-400">
+          Veloce · 拖曳此處移動視窗
+        </span>
+        <div className="app-no-drag flex shrink-0 items-center gap-0.5">
+          <button
+            onClick={() => void toggleOverlayMode()}
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25"
+            title="切換螢幕下方電影字幕模式 (Ctrl+Shift+S)"
+          >
+            <Subtitles className="h-3 w-3 shrink-0" />
+            <span>字幕</span>
+          </button>
+          <button
+            onClick={() => void toggleStealth()}
+            className={`shrink-0 rounded-full p-1.5 transition hover:bg-white/10 ${
+              stealthEnabled ? 'text-emerald-300' : 'text-amber-300'
+            }`}
+            title={stealthEnabled ? '隱私模式 ON（分享畫面時不顯示此視窗）' : '隱私模式 OFF'}
+          >
+            {stealthEnabled ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            onClick={() => void toggleClickThrough()}
+            className={`shrink-0 rounded-full p-1.5 transition hover:bg-white/10 ${
+              clickThrough ? 'text-amber-300' : 'text-zinc-400 hover:text-white'
+            }`}
+            title="滑鼠穿透鎖定 (Ctrl+Shift+P)"
+          >
+            {clickThrough ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            onClick={() => void window.api.openDashboard()}
+            className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+            title="開啟設定與復盤主控台"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => void window.api.minimizeOverlay()}
+            className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+            title="最小化"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => void window.api.quitApp()}
+            className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-rose-500/30 hover:text-rose-200"
+            title="關閉 Veloce"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Controls row */}
+      <div className="flex items-center justify-between gap-1.5 border-b border-white/10 bg-[#18181c]/90 px-2.5 py-1.5">
         {/* Left: Compact Audio Controls + Segmented Tabs + Prompt Pill */}
-        <div className="app-no-drag flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {/* Audio Capture Capsule */}
           <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-zinc-900/90 p-0.5">
             {!isRunning ? (
@@ -544,56 +610,12 @@ export const OverlayApp: React.FC = () => {
             <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
           </button>
         </div>
-
-        {/* Right: Cinema Subtitle, Stealth, Click-Through, Dashboard, Hide */}
-        <div className="app-no-drag flex shrink-0 items-center gap-0.5">
-          <button
-            onClick={() => void toggleOverlayMode()}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25"
-            title="切換螢幕下方電影字幕模式 (Ctrl+Shift+S)"
-          >
-            <Subtitles className="h-3 w-3 shrink-0" />
-            <span>字幕</span>
-          </button>
-          <button
-            onClick={() => void toggleStealth()}
-            className={`shrink-0 rounded-full p-1.5 transition hover:bg-white/10 ${
-              stealthEnabled ? 'text-emerald-300' : 'text-amber-300'
-            }`}
-            title={stealthEnabled ? '隱私模式 ON（分享畫面時不顯示此視窗）' : '隱私模式 OFF'}
-          >
-            {stealthEnabled ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            onClick={() => void toggleClickThrough()}
-            className={`shrink-0 rounded-full p-1.5 transition hover:bg-white/10 ${
-              clickThrough ? 'text-amber-300' : 'text-zinc-400 hover:text-white'
-            }`}
-            title="滑鼠穿透鎖定 (Ctrl+Shift+P)"
-          >
-            {clickThrough ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            onClick={() => void window.api.openDashboard()}
-            className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
-            title="開啟設定與復盤主控台"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={() => void window.api.toggleOverlay()}
-            className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-rose-500/20 hover:text-rose-300"
-            title="隱藏懸浮窗 (Ctrl+Shift+H)"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
       </div>
 
       {/* Live Status Ticker + Quick Dubbing & Audio Meters */}
       <div className="border-b border-white/10 bg-[#141418]/80 px-3 py-1.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
+          <div className="flex min-w-0 basis-full items-center gap-2">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
                 isRunning
@@ -606,7 +628,7 @@ export const OverlayApp: React.FC = () => {
             <span className="truncate font-medium text-zinc-200">{liveHeadline}</span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {/* Compact Audio Activity Bars */}
             {isRunning && (
               <div className="mr-1 flex items-center gap-1.5 text-[9px] text-zinc-400">
@@ -880,7 +902,7 @@ export const OverlayApp: React.FC = () => {
       <div
         ref={feedContainerRef}
         onScroll={handleFeedScroll}
-        className="relative flex-1 overflow-y-auto px-3 py-2.5 space-y-3"
+        className="relative min-h-[150px] flex-1 overflow-y-auto px-3 py-2.5 space-y-3"
       >
         {activeOverlayTab === 'live' && (
           <>
@@ -1124,7 +1146,7 @@ export const OverlayApp: React.FC = () => {
       </div>
 
       {/* Bottom Interactive Zone: Input Pill + Quick Stances + Hero Reply Card */}
-      <div className="border-t border-white/10 bg-[#121216]/95 px-3 pt-2.5 pb-3 space-y-2.5">
+      <div className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-white/10 bg-[#121216]/95 px-3 pt-2.5 pb-3 space-y-2.5">
         {/* Prompt Input Capsule + Inline [提問 | 翻譯] Switch + [↑] */}
         <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[#1b1b20] px-3 py-1.5 focus-within:border-white/30">
           <input

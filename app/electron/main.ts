@@ -106,7 +106,7 @@ function createOverlayWindow(): BrowserWindow {
     frame: false,
     transparent: true,
     alwaysOnTop: true,
-    skipTaskbar: true,
+    skipTaskbar: false,
     resizable: true,
     hasShadow: false,
     webPreferences: {
@@ -261,6 +261,14 @@ function registerIpc(): void {
       overlayWin.webContents.send('overlay:mode-changed', overlayMode);
     }
     return overlayMode;
+  });
+
+  ipcMain.handle('overlay:minimize', () => {
+    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.minimize();
+  });
+
+  ipcMain.handle('app:quit', () => {
+    app.quit();
   });
 
   ipcMain.handle('overlay:toggle', () => {

@@ -120,6 +120,8 @@ export interface ElectronApiBridge {
   setOverlayContentProtection: (enabled: boolean) => Promise<void>;
   setOverlayMode: (mode: 'panel' | 'subtitle') => Promise<'panel' | 'subtitle'>;
   toggleOverlay: () => Promise<void>;
+  minimizeOverlay: () => Promise<void>;
+  quitApp: () => Promise<void>;
   openDashboard: () => Promise<void>;
   openExternalUrl: (url: string) => Promise<void>;
 
