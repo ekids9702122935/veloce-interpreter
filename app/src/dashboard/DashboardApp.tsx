@@ -209,6 +209,8 @@ export const DashboardApp: React.FC = () => {
             <div>Ctrl+Shift+S：電影字幕 / 面板切換</div>
             <div>Ctrl+Shift+H：顯示/隱藏懸浮窗</div>
             <div>Ctrl+Shift+Space：AI 回答建議</div>
+            <div>Ctrl+Space：展開/收合 AI 面板</div>
+            <div>Ctrl+Enter：回應最新問題</div>
             <div>Ctrl+Shift+D：開關代為發聲</div>
             <div>Ctrl+Shift+L：開關耳機口譯</div>
           </div>

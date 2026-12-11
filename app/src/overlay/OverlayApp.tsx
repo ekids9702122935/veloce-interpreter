@@ -4,6 +4,8 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
+  Contrast,
   ChevronRight,
   ChevronUp,
   Copy,
@@ -283,11 +285,11 @@ export const OverlayApp: React.FC = () => {
     .find((t) => t.is_final !== false && (t.translated || t.original))?.id;
 
   const stripText = replyStreaming
-    ? '💡 AI 正在生成回應建議...'
+    ? 'AI 正在生成回應建議...'
     : replyUnseen
-      ? '💡 有新的回應建議，點此查看'
+      ? '有新的回應建議，點此查看'
       : aiAssistEnabled && detectedPromptEntry
-        ? '💡 偵測到 1 個問題，點此查看並生成回應'
+        ? '偵測到 1 個問題，點此查看並生成回應'
         : aiAssistEnabled
           ? 'AI 面板 · 回應 / 重點 / 提問'
           : 'AI 面板 · 重點 / 提問';
@@ -345,7 +347,7 @@ export const OverlayApp: React.FC = () => {
       >
         {/* Hover-revealed Floating Mini Control Bar */}
         <div className="app-drag mb-2 flex items-center justify-center">
-          <div className="app-no-drag flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-3 py-1 text-[11px] text-slate-200 opacity-30 backdrop-blur-md transition-opacity hover:opacity-100">
+          <div className="app-no-drag flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-3 py-1 text-[11px] text-slate-200 opacity-70 backdrop-blur-md transition-opacity hover:opacity-100">
             <span
               className={`h-2 w-2 rounded-full ${
                 isRunning
@@ -534,6 +536,7 @@ export const OverlayApp: React.FC = () => {
           Veloce
         </span>
         <div className="app-no-drag flex shrink-0 items-center gap-0.5">
+          <Contrast className="h-3 w-3 shrink-0 text-zinc-500" />
           <input
             type="range"
             min={0.5}
@@ -677,7 +680,7 @@ export const OverlayApp: React.FC = () => {
                   ? 'bg-indigo-500/30 text-indigo-200'
                   : 'text-zinc-400 hover:bg-white/10 hover:text-zinc-200'
               }`}
-              title="音源 / 透明度 / 裝置設定"
+              title="音源與模型設定"
             >
               <SlidersHorizontal className="h-3 w-3" />
             </button>
@@ -719,7 +722,7 @@ export const OverlayApp: React.FC = () => {
       </div>
 
       {/* Live Status Ticker + Quick Dubbing & Audio Meters */}
-      <div className="border-b border-white/10 bg-[#141418]/80 px-3 py-1.5 space-y-1.5">
+      <div className="relative z-30 border-b border-white/10 bg-[#141418] px-3 py-1.5 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
           <div className="flex min-w-0 basis-full items-center gap-2">
             <span
@@ -883,28 +886,23 @@ export const OverlayApp: React.FC = () => {
 
         {/* Inline Expandable Audio Source & Opacity Drawer */}
         {showAudioSources && config && (
-          <div className="rounded-xl border border-white/15 bg-zinc-950/90 p-2.5 text-[11px] space-y-2">
+          <div className="absolute inset-x-2 top-full z-30 mt-1 max-h-[70vh] space-y-2 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-2.5 text-[11px] shadow-2xl">
             <div className="flex items-center justify-between text-zinc-300">
-              <span className="font-semibold">音源輸入與視窗透明度</span>
+              <span className="font-semibold">音源與模型設定</span>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[10px] text-zinc-400">
-                  透明度
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={1}
-                    step={0.05}
-                    value={overlayOpacity}
-                    onChange={(e) => void setOverlayOpacity(Number(e.target.value))}
-                    className="w-16 accent-amber-400"
-                  />
-                </label>
                 <button
                   onClick={refreshDevices}
                   className="inline-flex items-center gap-1 text-[10px] text-amber-300 hover:text-amber-200"
                 >
                   <RefreshCw className="h-3 w-3" />
                   重掃裝置
+                </button>
+                <button
+                  onClick={() => setShowAudioSources(false)}
+                  className="rounded-full p-0.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  title="關閉"
+                >
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -1113,7 +1111,7 @@ export const OverlayApp: React.FC = () => {
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
             <span className="min-w-0 flex-1 truncate text-zinc-200">{stripText}</span>
-            <ChevronUp className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <ChevronLeft className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
           </button>
         )}
         </div>
@@ -1269,7 +1267,7 @@ export const OverlayApp: React.FC = () => {
                     </>
                   )}
                   {aiAssistEnabled && (
-                    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       {STANCE_OPTIONS.map((stance) => {
                         const active = selectedStance === stance.id;
                         return (
