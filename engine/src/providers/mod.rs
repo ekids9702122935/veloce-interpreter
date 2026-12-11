@@ -678,17 +678,99 @@ pub fn detect_utterance_intent(original: &str, translated: &str) -> Option<Strin
 /// User terms come first so they are never the ones truncated by a prompt length cap.
 pub fn merge_glossaries(user_glossary: &str, auto_hint: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    let sources = [user_glossary, auto_hint];
-    for src in sources {
-        for raw in src.split(|c| matches!(c, '\n' | '\r' | ',' | '，' | '、' | ';' | '；')) {
-            let t = raw.trim();
-            if t.is_empty() || out.iter().any(|e| e.eq_ignore_ascii_case(t)) {
-                continue;
-            }
-            out.push(t.to_string());
+    let user_terms: Vec<String> = parse_glossary(user_glossary)
+        .into_iter()
+        .map(|e| e.canonical)
+        .collect();
+    let auto_terms: Vec<String> = auto_hint
+        .split(|c| matches!(c, '\n' | '\r' | ',' | '，' | '、' | ';' | '；'))
+        .map(|s| s.trim().to_string())
+        .collect();
+    for t in user_terms.into_iter().chain(auto_terms) {
+        if t.is_empty() || out.iter().any(|e| e.eq_ignore_ascii_case(&t)) {
+            continue;
         }
+        out.push(t);
     }
     out.join(", ")
+}
+
+/// One glossary entry: the correct spelling plus optional "heard as" spellings that get replaced after recognition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlossaryEntry {
+    pub canonical: String,
+    pub aliases: Vec<String>,
+}
+
+/// Parses the user glossary. One entry per line (commas also separate plain terms):
+///   `Ruruki`                      -> a term to prefer
+///   `Ruruki=Robert Lee|Ruraleaf`  -> also rewrite those misheard spellings to `Ruruki`
+pub fn parse_glossary(glossary: &str) -> Vec<GlossaryEntry> {
+    let mut out: Vec<GlossaryEntry> = Vec::new();
+    for line in glossary.lines() {
+        let pieces: Vec<&str> = if line.contains('=') {
+            vec![line]
+        } else {
+            line.split(|c| matches!(c, ',' | '，' | '、' | ';' | '；')).collect()
+        };
+        for piece in pieces {
+            let (canon, aliases) = match piece.split_once('=') {
+                Some((c, a)) => (
+                    c.trim(),
+                    a.split('|').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>(),
+                ),
+                None => (piece.trim(), Vec::new()),
+            };
+            if canon.is_empty() {
+                continue;
+            }
+            if let Some(existing) = out.iter_mut().find(|e| e.canonical.eq_ignore_ascii_case(canon)) {
+                existing.aliases.extend(aliases);
+            } else {
+                out.push(GlossaryEntry { canonical: canon.to_string(), aliases });
+            }
+        }
+    }
+    out
+}
+
+/// Replaces misheard spellings with the glossary's canonical term (case-insensitive, whole words for Latin text).
+pub fn apply_glossary_aliases(text: &str, entries: &[GlossaryEntry]) -> String {
+    let mut current = text.to_string();
+    for entry in entries {
+        for alias in &entry.aliases {
+            current = replace_alias(&current, alias, &entry.canonical);
+        }
+    }
+    current
+}
+
+fn replace_alias(text: &str, alias: &str, canonical: &str) -> String {
+    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let t: Vec<char> = text.chars().collect();
+    let tl: Vec<char> = t.iter().copied().map(lower).collect();
+    let a: Vec<char> = alias.chars().map(lower).collect();
+    if a.is_empty() || t.len() < a.len() {
+        return text.to_string();
+    }
+    let latin_edge = |c: char| c.is_ascii_alphanumeric();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < t.len() {
+        if i + a.len() <= t.len() && tl[i..i + a.len()] == a[..] {
+            let before_ok = i == 0 || !(latin_edge(a[0]) && latin_edge(t[i - 1]));
+            let end = i + a.len();
+            let after_ok = end == t.len() || !(latin_edge(a[a.len() - 1]) && latin_edge(t[end]));
+            if before_ok && after_ok {
+                out.push_str(canonical);
+                i = end;
+                continue;
+            }
+        }
+        out.push(t[i]);
+        i += 1;
+    }
+    out
 }
 
 pub fn extract_glossary_terms(text: &str) -> Vec<String> {
@@ -1106,6 +1188,18 @@ mod tests {
             detect_utterance_intent("Sounds great, I agree with that direction.", "聽起來很棒。"),
             None
         );
+    }
+
+    #[test]
+    fn test_glossary_aliases() {
+        let entries = parse_glossary("Ruruki=Robert Lee|Ruraleaf\nVeloce, Notion");
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].aliases, vec!["Robert Lee", "Ruraleaf"]);
+        assert_eq!(
+            apply_glossary_aliases("With Robert Lee, the ruraleaf feature. Robert Leeds stays.", &entries),
+            "With Ruruki, the Ruruki feature. Robert Leeds stays."
+        );
+        assert_eq!(merge_glossaries("Ruruki=Robert Lee\nVeloce", ""), "Ruruki, Veloce");
     }
 
     #[test]

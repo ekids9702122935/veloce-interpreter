@@ -121,7 +121,9 @@ pub fn parse_deepgram_messages(raw: &str) -> Vec<DeepgramTranscript> {
         .iter()
         .any(|w| w.punctuated_word.is_some() || w.word.is_some());
 
-    if has_word_texts {
+    // Only FINAL results are split by speaker. Interim results are re-sent many times with changing speaker
+    // guesses; splitting them committed the same words repeatedly (duplicated / overlapping lines).
+    if has_word_texts && is_final {
         let mut segments: Vec<(Option<usize>, Vec<String>)> = Vec::new();
         for w in &words {
             let token = w
@@ -237,8 +239,8 @@ fn deepgram_language(language: &str) -> String {
 /// Turns the user's glossary (newline / comma separated) into Nova-3 `keyterm` query parameters.
 fn keyterm_params(glossary: &str) -> String {
     let mut seen: Vec<String> = Vec::new();
-    for raw in glossary.split(|c| matches!(c, '\n' | '\r' | ',' | '，' | '、' | ';' | '；')) {
-        let t = raw.trim();
+    for entry in crate::providers::parse_glossary(glossary) {
+        let t = entry.canonical.trim();
         if t.is_empty() || t.chars().count() > 60 || seen.iter().any(|e| e.eq_ignore_ascii_case(t)) {
             continue;
         }
@@ -252,9 +254,9 @@ fn keyterm_params(glossary: &str) -> String {
         .collect()
 }
 
-fn build_listen_url(language: &str, glossary: &str) -> String {
+fn build_listen_url(language: &str, glossary: &str, diarize: bool) -> String {
     format!(
-        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&endpointing=280&utterance_end_ms=1000&vad_events=true&smart_format=true&punctuate=true&diarize=true&language={}{}",
+        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&endpointing=280&utterance_end_ms=1000&vad_events=true&smart_format=true&punctuate=true&diarize={diarize}&language={}{}",
         url_encode(language),
         keyterm_params(glossary)
     )
@@ -266,7 +268,7 @@ type DgSocket = tokio_tungstenite::WebSocketStream<
 
 /// Connects with progressively simpler parameters so an unsupported language / keyterm combination
 /// degrades gracefully instead of failing the whole session. Errors never contain the URL or key.
-async fn connect_deepgram(api_key: &str, language: &str, glossary: &str) -> Result<DgSocket> {
+async fn connect_deepgram(api_key: &str, language: &str, glossary: &str, diarize: bool) -> Result<DgSocket> {
     let lang = deepgram_language(language);
     let attempts: Vec<(String, String)> = vec![
         (lang.clone(), glossary.to_string()),
@@ -278,7 +280,7 @@ async fn connect_deepgram(api_key: &str, language: &str, glossary: &str) -> Resu
         if idx > 0 && attempts[idx - 1] == (l.clone(), g.clone()) {
             continue;
         }
-        let mut req = build_listen_url(l, g).into_client_request()?;
+        let mut req = build_listen_url(l, g, diarize).into_client_request()?;
         req.headers_mut().insert(
             "Authorization",
             HeaderValue::from_str(&format!("Token {}", api_key.trim()))?,
@@ -311,13 +313,14 @@ pub async fn spawn_deepgram_stream(
     api_key: String,
     language: String,
     glossary: String,
+    diarize: bool,
     mut pcm_rx: mpsc::Receiver<Vec<u8>>,
     out_tx: mpsc::UnboundedSender<DeepgramTranscript>,
 ) -> Result<()> {
     let mut ever_connected = false;
     let mut backoff_ms: u64 = 500;
     loop {
-        let ws_stream = match connect_deepgram(&api_key, &language, &glossary).await {
+        let ws_stream = match connect_deepgram(&api_key, &language, &glossary, diarize).await {
             Ok(ws) => ws,
             Err(e) => {
                 if !ever_connected {
@@ -388,7 +391,7 @@ mod tests {
 
     #[test]
     fn test_listen_url_keyterms_and_language() {
-        let url = build_listen_url("zh-TW", "Ruruki\nVeloce, Q3 路線圖");
+        let url = build_listen_url("zh-TW", "Ruruki=Robert Lee\nVeloce, Q3 路線圖", true);
         assert!(url.contains("language=zh-TW"));
         assert!(url.contains("&keyterm=Ruruki"));
         assert!(url.contains("&keyterm=Veloce"));
@@ -396,7 +399,7 @@ mod tests {
         assert_eq!(deepgram_language("auto"), "multi");
         assert_eq!(deepgram_language(""), "multi");
         assert_eq!(deepgram_language("en"), "en");
-        assert!(!build_listen_url("en", "").contains("keyterm"));
+        assert!(!build_listen_url("en", "", false).contains("keyterm"));
     }
 
     #[test]

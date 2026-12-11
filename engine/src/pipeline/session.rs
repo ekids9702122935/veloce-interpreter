@@ -24,7 +24,7 @@ use crate::audio::{
 use crate::protocol::{EngineConfig, EngineEvent, TranscriptEntry};
 use crate::providers::{
     deepgram::{spawn_deepgram_stream, DeepgramTranscript},
-    detect_utterance_intent, extract_glossary_terms, merge_glossaries,
+    detect_utterance_intent, apply_glossary_aliases, extract_glossary_terms, merge_glossaries, parse_glossary,
     gemini_live::{is_asr_stutter_gibberish, spawn_gemini_live_stream},
     generate_incremental_summary, looks_incomplete, refine_coherent_merge, starts_as_continuation,
     stream_transcribe_and_translate_segment, stream_translate_text_with_options, synthesize_tts,
@@ -445,10 +445,11 @@ pub fn start_session(
             let key = cfg.deepgram_api_key.clone();
             let lang = cfg.source_lang.clone();
             let glossary = cfg.user_glossary.clone();
+            let diarize = cfg.multi_speaker_enabled;
             let events_c = events_tx.clone();
             let lb_mode = loopback_mode.clone();
             tokio::spawn(async move {
-                if let Err(e) = spawn_deepgram_stream(key, lang, glossary, r_rx, dg_tx).await {
+                if let Err(e) = spawn_deepgram_stream(key, lang, glossary, diarize, r_rx, dg_tx).await {
                     tracing::warn!("Deepgram stream (remote) ended: {e}");
                     let _ = events_c.send(EngineEvent::EngineStatus {
                         state: "running".into(),
@@ -491,7 +492,7 @@ pub fn start_session(
             let lang = cfg.user_lang.clone();
             let glossary = cfg.user_glossary.clone();
             tokio::spawn(async move {
-                if let Err(e) = spawn_deepgram_stream(key, lang, glossary, u_rx, dg_tx).await {
+                if let Err(e) = spawn_deepgram_stream(key, lang, glossary, false, u_rx, dg_tx).await {
                     tracing::warn!("Deepgram stream (user) ended: {e}");
                 }
             });
@@ -528,7 +529,7 @@ pub fn start_session(
             let key = cfg.gemini_api_key.clone();
             let model = cfg.gemini_live_model.clone();
             let vad_ms = cfg.vad_silence_ms;
-            let live_glossary = cfg.user_glossary.clone();
+            let live_glossary = merge_glossaries(&cfg.user_glossary, "");
             let sys_en = capture_system_enabled.clone();
             let r_vad = remote_vad.clone();
             let stop_c = stop_flag.clone();
@@ -582,7 +583,7 @@ pub fn start_session(
             let key = cfg.gemini_api_key.clone();
             let model = cfg.gemini_live_model.clone();
             let vad_ms = cfg.vad_silence_ms;
-            let live_glossary = cfg.user_glossary.clone();
+            let live_glossary = merge_glossaries(&cfg.user_glossary, "");
             let mic_en = capture_mic_enabled.clone();
             let u_vad = user_vad.clone();
             let stop_c = stop_flag.clone();
@@ -2048,6 +2049,24 @@ fn spawn_streaming_asr_track(
 
     // Worker 3: ASR Consumer + Complete-Sentence Semantic Endpointing + Conservative Turn-Boundary Speaker Tracking
     tokio::spawn(async move {
+        // Deepgram sends whole words per message, so interim text must be joined with a space;
+        // Gemini Live streams sub-word deltas where that would split words.
+        let compose = move |committed: &str, interim: &str| -> String {
+            if provider_kind == "deepgram" {
+                if interim.is_empty() {
+                    return committed.trim().to_string();
+                }
+                if committed.trim().is_empty() {
+                    return interim.trim().to_string();
+                }
+                if interim.trim_start().starts_with(committed.trim()) {
+                    return interim.trim().to_string();
+                }
+                join_utterance_text(committed, interim)
+            } else {
+                compose_turn_text(committed, interim)
+            }
+        };
         let mut active_id = Uuid::new_v4().to_string();
         let mut committed_delta = String::new();
         let mut speculative_interim = String::new();
@@ -2112,7 +2131,7 @@ fn spawn_streaming_asr_track(
                     if stop_flag.load(Ordering::Relaxed) {
                         break;
                     }
-                    let combined_now = compose_turn_text(&committed_delta, &speculative_interim);
+                    let combined_now = compose(&committed_delta, &speculative_interim);
                     let trimmed = combined_now.trim();
                     if !trimmed.is_empty() && !trimmed.chars().any(|c| c.is_alphanumeric()) {
                         // Punctuation-only leftovers ("." / "。") never get their own bubble.
@@ -2139,6 +2158,13 @@ fn spawn_streaming_asr_track(
                             1_050
                         };
                         let _ = in_vad_now;
+                        // Deepgram turns its interim guess into a FINAL result a moment later; finalizing the
+                        // interim text early would show the same sentence twice (once from the guess, once from the final).
+                        let required_silence_ms = if provider_kind == "deepgram" && !speculative_interim.is_empty() {
+                            required_silence_ms.max(2_500)
+                        } else {
+                            required_silence_ms
+                        };
 
                         // Proactive mid-pause translation: if speaker paused >= 380ms and trailing words haven't translated yet,
                         // start translating immediately during the pause so finalize hits 0ms cache!
@@ -2260,7 +2286,7 @@ fn spawn_streaming_asr_track(
                     }
                 }
                 maybe_ev = out_rx.recv() => {
-                    let Some(ev) = maybe_ev else {
+                    let Some(mut ev) = maybe_ev else {
                         break;
                     };
                     if stop_flag.load(Ordering::Relaxed) {
@@ -2268,6 +2294,10 @@ fn spawn_streaming_asr_track(
                     }
                     last_asr_event_at = Instant::now();
                     let cfg = cfg_lock.read().await.clone();
+                    if !ev.text.is_empty() && cfg.user_glossary.contains('=') {
+                        // Rewrite the user's "heard as" spellings (Ruruki=Robert Lee|Ruraleaf) to the correct term.
+                        ev.text = apply_glossary_aliases(&ev.text, &parse_glossary(&cfg.user_glossary));
+                    }
 
                     let p_bits = latest_pitch.load(Ordering::Relaxed);
                     let pitch_hz = if p_bits == 0 { None } else { Some(f32::from_bits(p_bits)) };
@@ -2286,7 +2316,7 @@ fn spawn_streaming_asr_track(
                     // NEVER chop mid-sentence on acoustic pitch/timbre alone!
                     if speaker == "remote" && cfg.multi_speaker_enabled {
                         if let Some(ev_lbl) = &ev.speaker_label {
-                            let existing_text = compose_turn_text(&committed_delta, &speculative_interim);
+                            let existing_text = compose(&committed_delta, &speculative_interim);
                             if existing_text.trim().chars().count() >= 12 {
                                 let cur_lbl = turn_speaker_label
                                     .clone()
@@ -2396,7 +2426,7 @@ fn spawn_streaming_asr_track(
                         last_trans_words = 0;
                     }
 
-                    let combined_now = compose_turn_text(&committed_delta, &speculative_interim);
+                    let combined_now = compose(&committed_delta, &speculative_interim);
                     if combined_now.trim().is_empty() {
                         continue;
                     }

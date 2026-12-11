@@ -917,13 +917,13 @@ export const DashboardApp: React.FC = () => {
                   <div>
                     <div>專有名詞詞彙表</div>
                     <div className="mb-1 text-[10px] text-slate-500">
-                      產品名、人名、公司名（每行一個或用逗號分隔）。會提供給語音辨識與翻譯，避免聽錯或譯錯；語音辨識的詞彙表於下次開始/重啟翻譯時生效
+                      產品名、人名、公司名（每行一個或用逗號分隔）。會提供給語音辨識與翻譯。若辨識常聽錯，可寫成「正確寫法=聽成的寫法1|聽成的寫法2」，例如 Ruruki=Robert Lee|Ruraleaf，辨識後會自動改回正確寫法。修改後請重新開始翻譯才會套用到語音辨識
                     </div>
                     <textarea
                       key={config.user_glossary}
                       defaultValue={config.user_glossary}
                       rows={3}
-                      placeholder={'例如：\nRuruki\nVeloce'}
+                      placeholder={'例如：\nVeloce\nRuruki=Robert Lee|Ruraleaf'}
                       onBlur={(e) => {
                         if (e.target.value !== config.user_glossary) {
                           void handleSavePatch({ user_glossary: e.target.value });
