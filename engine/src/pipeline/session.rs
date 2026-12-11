@@ -1514,7 +1514,14 @@ pub fn append_transcript_delta(acc: &mut String, delta: &str) {
         return;
     }
     if acc.is_empty() {
-        acc.push_str(delta.trim_start());
+        // A turn never starts with stray sentence punctuation (it belongs to the previous sentence).
+        let lead = delta
+            .trim_start()
+            .trim_start_matches(|c: char| {
+                matches!(c, '.' | ',' | ';' | ':' | '?' | '!' | '。' | '，' | '、' | '；' | '：' | '？' | '！')
+            })
+            .trim_start();
+        acc.push_str(lead);
         return;
     }
     let last_ch = acc.chars().last();
@@ -1926,28 +1933,48 @@ fn spawn_streaming_asr_track(
                     let draft_ok = cached_complete
                         && !cached_trans.trim().is_empty()
                         && cached_src.trim() == job.original.trim();
-                    let final_result = stream_translate_text_with_options(
-                        &http_task,
-                        &cfg,
-                        &job.original,
-                        &src_lang,
-                        &tgt_lang,
-                        &recent_ctx,
-                        None,
-                        &glossary_hint,
-                        true,
-                        |_partial| {},
-                    )
-                    .await;
-                    let translated = match final_result {
-                        Ok(t) if !t.trim().is_empty() => t,
-                        Ok(_) | Err(_) => {
-                            if !cached_trans.trim().is_empty() {
-                                cached_trans.clone()
-                            } else {
-                                job.original.clone()
+                    // A translation far shorter than its source is almost always a truncated stream:
+                    // retry once, and only fall back to the draft when that draft is a COMPLETE translation
+                    // of this exact text (never promote a half-streamed partial to "final").
+                    let src_chars = job.original.chars().count();
+                    let looks_truncated = |t: &str| {
+                        src_chars >= 60 && (t.chars().count() as f32) < (src_chars as f32) * 0.22
+                    };
+                    let mut best: Option<String> = None;
+                    for _attempt in 0..2 {
+                        let r = stream_translate_text_with_options(
+                            &http_task,
+                            &cfg,
+                            &job.original,
+                            &src_lang,
+                            &tgt_lang,
+                            &recent_ctx,
+                            None,
+                            &glossary_hint,
+                            true,
+                            |_partial| {},
+                        )
+                        .await;
+                        match r {
+                            Ok(t) if !t.trim().is_empty() => {
+                                let ok = !looks_truncated(&t);
+                                if best.as_ref().map(|b| t.chars().count() > b.chars().count()).unwrap_or(true) {
+                                    best = Some(t);
+                                }
+                                if ok {
+                                    break;
+                                }
+                                tracing::warn!("Final translation looks truncated, retrying (src={src_chars} chars)");
                             }
+                            Ok(_) => {}
+                            Err(e) => tracing::warn!("Final translation failed: {e}"),
                         }
+                    }
+                    let translated = match best {
+                        Some(t) if !(looks_truncated(&t) && draft_ok && cached_trans.chars().count() > t.chars().count()) => t,
+                        _ if draft_ok => cached_trans.clone(),
+                        Some(t) => t,
+                        None => job.original.clone(),
                     };
                     tracing::info!(
                         target: "latency",
@@ -2078,7 +2105,11 @@ fn spawn_streaming_asr_track(
                     }
                     let combined_now = compose_turn_text(&committed_delta, &speculative_interim);
                     let trimmed = combined_now.trim();
-                    if !trimmed.is_empty() {
+                    if !trimmed.is_empty() && !trimmed.chars().any(|c| c.is_alphanumeric()) {
+                        // Punctuation-only leftovers ("." / "。") never get their own bubble.
+                        committed_delta.clear();
+                        speculative_interim.clear();
+                    } else if !trimmed.is_empty() {
                         let in_vad_now = vad_active.load(Ordering::Relaxed);
                         let silence_elapsed = last_asr_event_at.elapsed().as_millis();
                         let ends_punct = ends_with_complete_sentence(trimmed);

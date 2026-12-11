@@ -457,9 +457,23 @@ where
 
     let mut stream = resp.bytes_stream();
     let mut buffer = String::new();
-    while let Some(chunk) = stream.next().await {
-        let bytes = chunk?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
+    let mut stream_done = false;
+    loop {
+        if !stream_done {
+            match stream.next().await {
+                Some(chunk) => {
+                    let bytes = chunk?;
+                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                }
+                None => {
+                    stream_done = true;
+                    // Flush a final SSE line that arrived without a trailing newline so the tail is never lost.
+                    if !buffer.is_empty() && !buffer.ends_with('\n') {
+                        buffer.push('\n');
+                    }
+                }
+            }
+        }
         while let Some(pos) = buffer.find('\n') {
             let line = buffer[..pos].trim().to_string();
             buffer.drain(..=pos);
@@ -469,6 +483,11 @@ where
                     continue;
                 }
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
+                    if let Some(reason) = val["candidates"][0]["finishReason"].as_str() {
+                        if reason != "STOP" {
+                            tracing::warn!("Gemini stream ({m}) finished with reason {reason}");
+                        }
+                    }
                     if let Some(parts) = val["candidates"][0]["content"]["parts"].as_array() {
                         for p in parts {
                             // Never emit internal model thinking traces into live translations or copilot text!
@@ -484,6 +503,9 @@ where
                     }
                 }
             }
+        }
+        if stream_done {
+            break;
         }
     }
     Ok(())

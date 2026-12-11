@@ -31,7 +31,10 @@ const PREROLL_RING_MAX_BYTES: usize = 64_000;
 const HOTSWAP_OVERLAP_BYTES: usize = 40_000;
 /// Pre-warm a fresh standby WebSocket at 38s (or 6 completed turns) and only swap during genuine local VAD silence (`!in_vad`) so active sentences are never clipped.
 const PREWARM_AFTER_SECS: u64 = 38;
-const FORCE_ROTATE_AFTER_SECS: u64 = 55;
+const FORCE_ROTATE_AFTER_SECS: u64 = 75;
+/// Swap sockets in a pause only after the speaker has been quiet this long, so the old socket's
+/// not-yet-transcribed audio is never thrown away by a mid-sentence breath.
+const SWAP_QUIET_MS: u128 = 1_500;
 const STALL_WATCHDOG_MS: u128 = 2_600;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -497,6 +500,7 @@ pub async fn spawn_gemini_live_stream(
         let mut last_pcm_at = Instant::now();
         let mut audio_since_fill = false;
         let mut synthetic_silence_ms: u64 = 0;
+        let mut quiet_since: Option<Instant> = Some(Instant::now());
 
         loop {
             if stop_flag.load(Ordering::Relaxed) {
@@ -634,7 +638,11 @@ pub async fn spawn_gemini_live_stream(
                                     });
                                     // Only hot-swap at TurnComplete if the speaker is currently silent (`!vad_active`),
                                     // or replay full 1.25s overlap so words spoken during TurnComplete's 600ms latency are never lost!
-                                    if !vad_active.load(Ordering::Relaxed) {
+                                    if !vad_active.load(Ordering::Relaxed)
+                                        && quiet_since
+                                            .map(|t| t.elapsed().as_millis() >= 700)
+                                            .unwrap_or(false)
+                                    {
                                         if let Some(sb) = standby_ready.take() {
                                             tracing::info!("Hot-swapping Gemini Live session cleanly during post-turn silence");
                                             replay_preroll_tail(&preroll_ring, HOTSWAP_OVERLAP_BYTES, &sb.audio_tx);
@@ -692,6 +700,14 @@ pub async fn spawn_gemini_live_stream(
 
                     let age_secs = active_sock.connected_at.elapsed().as_secs();
                     let in_vad = vad_active.load(Ordering::Relaxed);
+                    if in_vad {
+                        quiet_since = None;
+                    } else if quiet_since.is_none() {
+                        quiet_since = Some(Instant::now());
+                    }
+                    let quiet_long_enough = quiet_since
+                        .map(|t| t.elapsed().as_millis() >= SWAP_QUIET_MS)
+                        .unwrap_or(false);
 
                     // 1. Pre-warm standby session in background at 38s (or 6 turns) before KV-cache fatigue
                     let needs_prewarm = age_secs >= PREWARM_AFTER_SECS || active_sock.turn_count >= 6;
@@ -706,7 +722,7 @@ pub async fn spawn_gemini_live_stream(
 
                     // 2. Promote pre-warmed standby ONLY during quiet pause (`!in_vad`), or at hard ceiling (55s) with full 1.25s overlap replay
                     if standby_ready.is_some()
-                        && (!in_vad || (last_transcript_ended_sentence && age_secs >= 48) || age_secs >= FORCE_ROTATE_AFTER_SECS)
+                        && (quiet_long_enough || (last_transcript_ended_sentence && !in_vad && age_secs >= 60) || age_secs >= FORCE_ROTATE_AFTER_SECS)
                     {
                         if let Some(sb) = standby_ready.take() {
                             tracing::info!("Hot-swapping Gemini Live session (age={}s, turns={})", age_secs, active_sock.turn_count);
