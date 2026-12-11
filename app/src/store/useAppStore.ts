@@ -12,6 +12,7 @@ import type {
 interface ProviderTestStatus {
   ok: boolean;
   message: string;
+  pending?: boolean;
 }
 
 export type OverlayTab = 'live' | 'summary' | 'ask';
@@ -743,11 +744,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   testProvider: (provider) => {
+    const setStatus = (st: ProviderTestStatus) =>
+      set((prev) => ({ providerTests: { ...prev.providerTests, [provider]: st } }));
+    if (!wsInstance || wsInstance.readyState !== WebSocket.OPEN) {
+      setStatus({ ok: false, message: tr('尚未連線到音訊引擎，請稍候再試') });
+      return;
+    }
     const cfg = get().config;
     if (cfg) {
       sendWs({ type: 'update_config', config: cfg });
     }
+    setStatus({ ok: false, pending: true, message: tr('測試中…') });
     sendWs({ type: 'test_provider', provider });
+    // If the engine never answers, say so instead of leaving the button looking dead.
+    setTimeout(() => {
+      if (get().providerTests[provider]?.pending) {
+        setStatus({ ok: false, message: tr('沒有收到引擎回應（逾時），請確認網路後再試') });
+      }
+    }, 20_000);
   },
 
   speakTest: (direction, text) => {

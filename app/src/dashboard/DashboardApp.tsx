@@ -36,6 +36,19 @@ import { EXPORT_KEYS } from '../i18n/engineMessages';
 
 type TabKey = 'home' | 'api' | 'audio' | 'rag' | 'history';
 
+const TestResult: React.FC<{ status?: { ok: boolean; message: string; pending?: boolean } }> = ({
+  status,
+}) =>
+  status ? (
+    <div
+      className={`text-xs ${
+        status.pending ? 'text-slate-400' : status.ok ? 'text-emerald-300' : 'text-rose-300'
+      }`}
+    >
+      {status.message}
+    </div>
+  ) : null;
+
 export const DashboardApp: React.FC = () => {
   const {
     wsConnected,
@@ -390,15 +403,7 @@ export const DashboardApp: React.FC = () => {
                 </div>
               </div>
 
-              {providerTests.gemini && (
-                <div
-                  className={`text-xs ${
-                    providerTests.gemini.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {providerTests.gemini.message}
-                </div>
-              )}
+              <TestResult status={providerTests.gemini} />
               <div className="text-[11px] text-indigo-200/75">
                 {tr('⚡ 超低延遲串流：只需一組 Gemini API Key，即可透過')} <b>Gemini Live WebSocket</b> {tr('邊講邊即時聽寫出字，並由背景非阻塞')} <b>Gemini 2.5 Flash-Lite</b> {tr('同步增量翻譯（若環境阻擋 WebSocket 會自動無縫退回分段高速模式）。未來也可於下方隨時混搭 Deepgram、OpenAI、Groq 或 Ollama。')}
               </div>
@@ -569,15 +574,7 @@ export const DashboardApp: React.FC = () => {
                   {tr('測試 Deepgram')}
                 </button>
               </div>
-              {providerTests.deepgram && (
-                <p
-                  className={`text-xs ${
-                    providerTests.deepgram.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {providerTests.deepgram.message}
-                </p>
-              )}
+              <TestResult status={providerTests.deepgram} />
 
               {/* AssemblyAI */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
@@ -601,15 +598,7 @@ export const DashboardApp: React.FC = () => {
                   {tr('測試 AssemblyAI')}
                 </button>
               </div>
-              {providerTests.assemblyai && (
-                <p
-                  className={`text-xs ${
-                    providerTests.assemblyai.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {providerTests.assemblyai.message}
-                </p>
-              )}
+              <TestResult status={providerTests.assemblyai} />
 
               {/* Cartesia */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
@@ -643,15 +632,7 @@ export const DashboardApp: React.FC = () => {
                   {tr('測試 Cartesia')}
                 </button>
               </div>
-              {providerTests.cartesia && (
-                <p
-                  className={`text-xs ${
-                    providerTests.cartesia.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {providerTests.cartesia.message}
-                </p>
-              )}
+              <TestResult status={providerTests.cartesia} />
 
               {/* OpenAI */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
@@ -685,15 +666,7 @@ export const DashboardApp: React.FC = () => {
                   {tr('測試 OpenAI')}
                 </button>
               </div>
-              {providerTests.openai && (
-                <p
-                  className={`text-xs ${
-                    providerTests.openai.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {providerTests.openai.message}
-                </p>
-              )}
+              <TestResult status={providerTests.openai} />
 
               {/* Groq + Ollama */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
@@ -723,6 +696,7 @@ export const DashboardApp: React.FC = () => {
                   {tr('測試 Groq')}
                 </button>
               </div>
+              <TestResult status={providerTests.groq} />
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4 items-end">
                 <div className="md:col-span-2">
@@ -754,6 +728,7 @@ export const DashboardApp: React.FC = () => {
                   {tr('測試 Ollama')}
                 </button>
               </div>
+              <TestResult status={providerTests.ollama} />
             </div>
           </div>
         )}

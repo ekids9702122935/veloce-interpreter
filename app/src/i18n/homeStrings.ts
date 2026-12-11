@@ -37,6 +37,9 @@ const keys = [
   '確定要刪除這個規劃嗎？',
   '主頁 · 規劃',
   '結束程式',
+  '尚未連線到音訊引擎，請稍候再試',
+  '測試中…',
+  '沒有收到引擎回應（逾時），請確認網路後再試',
 ];
 
 const en = [
@@ -75,6 +78,9 @@ const en = [
   'Delete this plan?',
   'Home · Plans',
   'Quit app',
+  'Not connected to the audio engine yet. Please try again shortly.',
+  'Testing…',
+  'No response from the engine (timed out). Check your network and try again.',
 ];
 
 const ja = [
@@ -113,6 +119,9 @@ const ja = [
   'この計画を削除しますか？',
   'ホーム · 計画',
   'アプリを終了',
+  '音声エンジンにまだ接続されていません。しばらくしてからもう一度お試しください。',
+  'テスト中…',
+  'エンジンから応答がありません（タイムアウト）。ネットワークを確認してもう一度お試しください。',
 ];
 
 const ko = [
@@ -151,6 +160,9 @@ const ko = [
   '이 계획을 삭제할까요?',
   '홈 · 계획',
   '앱 종료',
+  '아직 오디오 엔진에 연결되지 않았습니다. 잠시 후 다시 시도하세요.',
+  '테스트 중…',
+  '엔진에서 응답이 없습니다(시간 초과). 네트워크를 확인하고 다시 시도하세요.',
 ];
 
 const es = [
@@ -189,6 +201,9 @@ const es = [
   '¿Eliminar este plan?',
   'Inicio · Planes',
   'Salir de la aplicación',
+  'Aún no hay conexión con el motor de audio. Inténtalo de nuevo en un momento.',
+  'Probando…',
+  'No hay respuesta del motor (tiempo agotado). Revisa tu red e inténtalo de nuevo.',
 ];
 
 const build = (vals: string[]): Record<string, string> =>
