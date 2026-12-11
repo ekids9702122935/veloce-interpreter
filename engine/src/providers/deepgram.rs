@@ -212,31 +212,133 @@ pub fn parse_deepgram_message(raw: &str) -> Option<DeepgramTranscript> {
     parse_deepgram_messages(raw).into_iter().next()
 }
 
+/// Percent-encodes a query-string value (RFC 3986 unreserved characters pass through).
+fn url_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() * 3);
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Maps Veloce language codes to Deepgram's `language` parameter ("multi" = automatic multilingual).
+fn deepgram_language(language: &str) -> String {
+    let l = language.trim();
+    if l.is_empty() || l.eq_ignore_ascii_case("auto") {
+        return "multi".into();
+    }
+    l.to_string()
+}
+
+/// Turns the user's glossary (newline / comma separated) into Nova-3 `keyterm` query parameters.
+fn keyterm_params(glossary: &str) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for raw in glossary.split(|c| matches!(c, '\n' | '\r' | ',' | '，' | '、' | ';' | '；')) {
+        let t = raw.trim();
+        if t.is_empty() || t.chars().count() > 60 || seen.iter().any(|e| e.eq_ignore_ascii_case(t)) {
+            continue;
+        }
+        seen.push(t.to_string());
+        if seen.len() >= 50 {
+            break;
+        }
+    }
+    seen.iter()
+        .map(|t| format!("&keyterm={}", url_encode(t)))
+        .collect()
+}
+
+fn build_listen_url(language: &str, glossary: &str) -> String {
+    format!(
+        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&endpointing=280&utterance_end_ms=1000&vad_events=true&smart_format=true&punctuate=true&diarize=true&language={}{}",
+        url_encode(language),
+        keyterm_params(glossary)
+    )
+}
+
+type DgSocket = tokio_tungstenite::WebSocketStream<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+>;
+
+/// Connects with progressively simpler parameters so an unsupported language / keyterm combination
+/// degrades gracefully instead of failing the whole session. Errors never contain the URL or key.
+async fn connect_deepgram(api_key: &str, language: &str, glossary: &str) -> Result<DgSocket> {
+    let lang = deepgram_language(language);
+    let attempts: Vec<(String, String)> = vec![
+        (lang.clone(), glossary.to_string()),
+        (lang.clone(), String::new()),
+        ("multi".to_string(), String::new()),
+    ];
+    let mut last_err = String::new();
+    for (idx, (l, g)) in attempts.iter().enumerate() {
+        if idx > 0 && attempts[idx - 1] == (l.clone(), g.clone()) {
+            continue;
+        }
+        let mut req = build_listen_url(l, g).into_client_request()?;
+        req.headers_mut().insert(
+            "Authorization",
+            HeaderValue::from_str(&format!("Token {}", api_key.trim()))?,
+        );
+        match connect_async(req).await {
+            Ok((ws, _)) => {
+                if idx > 0 {
+                    tracing::warn!("Deepgram connected with reduced options (language={l}, keyterms={})", !g.is_empty());
+                }
+                return Ok(ws);
+            }
+            Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => {
+                let status = resp.status();
+                if status.as_u16() == 401 || status.as_u16() == 403 {
+                    return Err(anyhow!("Deepgram 拒絕此 API Key（HTTP {status}），請確認金鑰是否正確"));
+                }
+                last_err = format!("Deepgram HTTP {status}");
+            }
+            Err(e) => {
+                last_err = format!("Deepgram 連線失敗: {e}");
+            }
+        }
+    }
+    Err(anyhow!("{last_err}"))
+}
+
+/// Streams 16 kHz PCM to Deepgram Nova-3 and forwards transcripts. Reconnects automatically after drops;
+/// only the very first connection failure is returned as an error (so the caller can tell the user).
 pub async fn spawn_deepgram_stream(
     api_key: String,
     language: String,
+    glossary: String,
     mut pcm_rx: mpsc::Receiver<Vec<u8>>,
     out_tx: mpsc::UnboundedSender<DeepgramTranscript>,
 ) -> Result<()> {
-    let lang_param = if language.trim().is_empty() || language == "auto" {
-        "multi".to_string()
-    } else {
-        language
-    };
-    let url = format!(
-        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&endpointing=280&utterance_end_ms=1000&vad_events=true&smart_format=true&punctuate=true&diarize=true&language={lang_param}"
-    );
-    let mut req = url.into_client_request()?;
-    req.headers_mut().insert(
-        "Authorization",
-        HeaderValue::from_str(&format!("Token {}", api_key.trim()))?,
-    );
-
-    let (ws_stream, _) = connect_async(req).await?;
-    let (mut write, mut read) = ws_stream.split();
-
-    let writer = tokio::spawn(async move {
+    let mut ever_connected = false;
+    let mut backoff_ms: u64 = 500;
+    loop {
+        let ws_stream = match connect_deepgram(&api_key, &language, &glossary).await {
+            Ok(ws) => ws,
+            Err(e) => {
+                if !ever_connected {
+                    return Err(e);
+                }
+                tracing::warn!("Deepgram reconnect failed, retrying: {e}");
+                tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+                backoff_ms = (backoff_ms * 2).min(8_000);
+                if pcm_rx.is_closed() {
+                    return Ok(());
+                }
+                continue;
+            }
+        };
+        ever_connected = true;
+        backoff_ms = 500;
+        tracing::info!("Deepgram Nova-3 stream connected");
+        let (mut write, mut read) = ws_stream.split();
         let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(5));
+        let mut input_closed = false;
+
         loop {
             tokio::select! {
                 maybe_pcm = pcm_rx.recv() => {
@@ -248,6 +350,7 @@ pub async fn spawn_deepgram_stream(
                         }
                         None => {
                             let _ = write.send(Message::Text("{\"type\":\"CloseStream\"}".into())).await;
+                            input_closed = true;
                             break;
                         }
                     }
@@ -257,29 +360,44 @@ pub async fn spawn_deepgram_stream(
                         break;
                     }
                 }
-            }
-        }
-    });
-
-    while let Some(msg) = read.next().await {
-        match msg {
-            Ok(Message::Text(txt)) => {
-                for tr in parse_deepgram_messages(&txt) {
-                    let _ = out_tx.send(tr);
+                msg = read.next() => {
+                    match msg {
+                        Some(Ok(Message::Text(txt))) => {
+                            for tr in parse_deepgram_messages(&txt) {
+                                let _ = out_tx.send(tr);
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                        _ => {}
+                    }
                 }
             }
-            Ok(Message::Close(_)) | Err(_) => break,
-            _ => {}
         }
-    }
 
-    writer.abort();
-    Ok(())
+        if input_closed {
+            return Ok(());
+        }
+        tracing::warn!("Deepgram stream dropped, reconnecting");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_listen_url_keyterms_and_language() {
+        let url = build_listen_url("zh-TW", "Ruruki\nVeloce, Q3 路線圖");
+        assert!(url.contains("language=zh-TW"));
+        assert!(url.contains("&keyterm=Ruruki"));
+        assert!(url.contains("&keyterm=Veloce"));
+        assert!(url.contains("&keyterm=Q3%20%E8%B7%AF%E7%B7%9A%E5%9C%96"));
+        assert_eq!(deepgram_language("auto"), "multi");
+        assert_eq!(deepgram_language(""), "multi");
+        assert_eq!(deepgram_language("en"), "en");
+        assert!(!build_listen_url("en", "").contains("keyterm"));
+    }
 
     #[test]
     fn test_parse_deepgram_results() {

@@ -444,9 +444,17 @@ pub fn start_session(
 
             let key = cfg.deepgram_api_key.clone();
             let lang = cfg.source_lang.clone();
+            let glossary = cfg.user_glossary.clone();
+            let events_c = events_tx.clone();
+            let lb_mode = loopback_mode.clone();
             tokio::spawn(async move {
-                if let Err(e) = spawn_deepgram_stream(key, lang, r_rx, dg_tx).await {
+                if let Err(e) = spawn_deepgram_stream(key, lang, glossary, r_rx, dg_tx).await {
                     tracing::warn!("Deepgram stream (remote) ended: {e}");
+                    let _ = events_c.send(EngineEvent::EngineStatus {
+                        state: "running".into(),
+                        loopback_mode: lb_mode,
+                        message: Some(format!("Deepgram 連線失敗：{e}")),
+                    });
                 }
             });
             tokio::spawn(async move {
@@ -481,8 +489,9 @@ pub fn start_session(
 
             let key = cfg.deepgram_api_key.clone();
             let lang = cfg.user_lang.clone();
+            let glossary = cfg.user_glossary.clone();
             tokio::spawn(async move {
-                if let Err(e) = spawn_deepgram_stream(key, lang, u_rx, dg_tx).await {
+                if let Err(e) = spawn_deepgram_stream(key, lang, glossary, u_rx, dg_tx).await {
                     tracing::warn!("Deepgram stream (user) ended: {e}");
                 }
             });
