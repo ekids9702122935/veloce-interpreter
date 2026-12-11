@@ -39,7 +39,10 @@ const FORCE_ROTATE_AFTER_SECS: u64 = 44;
 /// The retired socket keeps draining its not-yet-transcribed audio for DRAIN_MS so nothing in flight is lost.
 const DRAIN_MS: u128 = 2_500;
 const QUIET_SWAP_OVERLAP_BYTES: usize = 8_000;
-const FORCE_SWAP_OVERLAP_BYTES: usize = 24_000;
+const FORCE_SWAP_OVERLAP_BYTES: usize = 64_000;
+/// Swapping is allowed at ANY detected pause (local VAD inactive) from this socket age on, giving many chances
+/// to land between sentences before the hard ceiling forces a mid-speech swap.
+const SWAP_WINDOW_OPENS_SECS: u64 = 30;
 /// Swap sockets in a pause only after the speaker has been quiet this long, so the old socket's
 /// not-yet-transcribed audio is never thrown away by a mid-sentence breath.
 const SWAP_QUIET_MS: u128 = 400;
@@ -47,7 +50,7 @@ const STALL_WATCHDOG_MS: u128 = 6_000;
 /// A fresh socket first digests a burst of replayed audio, so give it a longer leash before calling it stalled
 /// (otherwise a recovery immediately triggers another recovery).
 const STALL_GRACE_AFTER_SWAP_MS: u128 = 10_000;
-const STALL_WATCHDOG_AFTER_SWAP_MS: u128 = 12_000;
+const STALL_WATCHDOG_AFTER_SWAP_MS: u128 = 7_000;
 /// On a stall recovery, replay everything the dead socket never answered (the whole stall window plus margin),
 /// otherwise the first seconds of the stalled speech are lost for good.
 const STALL_REPLAY_BYTES: usize = ((STALL_WATCHDOG_MS as usize + 1_500) * 32) as usize;
@@ -796,11 +799,11 @@ pub async fn spawn_gemini_live_stream(
 
                     // 2. Promote pre-warmed standby ONLY during quiet pause (`!in_vad`), or at hard ceiling (55s) with full 1.25s overlap replay
                     if standby_ready.is_some()
-                        && (quiet_long_enough || age_secs >= FORCE_ROTATE_AFTER_SECS)
+                        && ((!in_vad && age_secs >= SWAP_WINDOW_OPENS_SECS) || quiet_long_enough || age_secs >= FORCE_ROTATE_AFTER_SECS)
                     {
                         if let Some(sb) = standby_ready.take() {
                             tracing::info!("Hot-swapping Gemini Live session (age={}s, turns={})", age_secs, active_sock.turn_count);
-                            let overlap = if quiet_long_enough { QUIET_SWAP_OVERLAP_BYTES } else { FORCE_SWAP_OVERLAP_BYTES };
+                            let overlap = if !in_vad { QUIET_SWAP_OVERLAP_BYTES } else { FORCE_SWAP_OVERLAP_BYTES };
                             replay_preroll_tail(&preroll_ring, overlap, &sb.audio_tx);
                             let old = std::mem::replace(&mut active_sock, sb);
                             if let Some((prev, _)) = draining.replace((old, Instant::now())) {
