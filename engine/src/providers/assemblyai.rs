@@ -59,6 +59,14 @@ fn keyterms(glossary: &str) -> Vec<String> {
 }
 
 const FORCE_ENDPOINT_AFTER_MS: u64 = 5000;
+const FORCE_STABLE_MS: u64 = 1200;
+
+fn normalize_for_dedupe(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
 
 fn build_url(model: Option<&str>, terms: &[String], speaker_labels: bool) -> String {
     // Short silence thresholds so a turn ends at natural pauses instead of growing for tens of seconds
@@ -243,6 +251,13 @@ pub async fn spawn_assemblyai_stream(
         let mut turn_started: Option<tokio::time::Instant> = None;
         let mut last_partial_complete = false;
         let mut last_force = tokio::time::Instant::now();
+        // The partial must stay unchanged for a moment before we cut the turn (a sentence that is still being
+        // spoken, like "...idea notes." that later becomes "...idea capture.", must not be cut early).
+        let mut last_partial_text = String::new();
+        let mut last_partial_changed = tokio::time::Instant::now();
+        // Normalized text of the last committed turn, to drop partials/finals that only repeat its tail.
+        let mut last_final_norm = String::new();
+        let mut last_final_at: Option<tokio::time::Instant> = None;
 
         loop {
             tokio::select! {
@@ -269,6 +284,7 @@ pub async fn spawn_assemblyai_stream(
                         if last_partial_complete
                             && t0.elapsed() >= std::time::Duration::from_millis(FORCE_ENDPOINT_AFTER_MS)
                             && last_force.elapsed() >= std::time::Duration::from_millis(1500)
+                            && last_partial_changed.elapsed() >= std::time::Duration::from_millis(FORCE_STABLE_MS)
                         {
                             last_force = tokio::time::Instant::now();
                             turn_started = None;
@@ -294,12 +310,28 @@ pub async fn spawn_assemblyai_stream(
                             }
                             match parse_message(&txt) {
                             AaiParsed::Event(ev) => {
+                                let norm = normalize_for_dedupe(&ev.text);
+                                let recent = last_final_at
+                                    .map(|t| t.elapsed() < std::time::Duration::from_secs(20))
+                                    .unwrap_or(false);
+                                // Words that were just committed show up again as a trailing partial or a repeated
+                                // final: drop them instead of producing a duplicate line.
+                                if recent && norm.chars().count() >= 12 && last_final_norm.contains(&norm) {
+                                    continue;
+                                }
                                 if ev.is_final {
                                     turn_started = None;
                                     last_partial_complete = false;
+                                    last_final_norm = norm;
+                                    last_final_at = Some(tokio::time::Instant::now());
+                                    last_partial_text.clear();
                                 } else {
                                     if turn_started.is_none() {
                                         turn_started = Some(tokio::time::Instant::now());
+                                    }
+                                    if ev.text != last_partial_text {
+                                        last_partial_text = ev.text.clone();
+                                        last_partial_changed = tokio::time::Instant::now();
                                     }
                                     last_partial_complete = ev
                                         .text
