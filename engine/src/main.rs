@@ -78,6 +78,11 @@ async fn main() -> Result<()> {
                     .map(|(provider, kind, amount)| protocol::UsageItem { provider, kind, amount })
                     .collect();
                 if !items.is_empty() {
+                    let summary: Vec<String> = items
+                        .iter()
+                        .map(|i| format!("{}|{}={:.1}", i.provider, i.kind, i.amount))
+                        .collect();
+                    tracing::info!(target: "usage", "usage delta: {}", summary.join(", "));
                     let _ = tx.send(EngineEvent::UsageDelta { items });
                 }
             }
