@@ -9,11 +9,13 @@ Veloce 用 Rust 寫的音訊引擎擷取系統聲音與麥克風，即時轉寫�
 
 - **雙向口譯**：對方的話翻成你的語言顯示成字幕或在耳機播放；你的話翻成對方語言，以 AI 語音送進會議（需 VB-CABLE）。
 - **Rust 音訊引擎**：WASAPI process loopback 擷取時會排除本程式自己的聲音，避免回音；內建 VAD 斷句與多講者分辨。
-- **服務商可自由混搭**：語音辨識可選 Gemini Live、Deepgram、OpenAI Whisper；LLM 可選 Gemini、OpenAI、Groq 或本機 Ollama；TTS 可選 Gemini、Cartesia、OpenAI。
+- **服務商可自由混搭**：語音辨識可選 Gemini Live、Deepgram Nova-3、AssemblyAI Streaming、OpenAI Whisper（Deepgram 與 AssemblyAI 支援自訂詞彙表）；LLM 可選 Gemini、OpenAI、Groq 或本機 Ollama；TTS 可選 Gemini、Cartesia、OpenAI。
 - **資料留在本機**：會議紀錄與知識庫存在本機 SQLite，API 金鑰以 Windows 系統加密保存。除了你選用的 AI 服務商，不會傳到任何伺服器。
 - **個人知識庫（RAG）**：匯入履歷、簡報或專案文件，回覆建議會參考這些內容。
-- **會後整理**：雙語摘要、待辦事項、完整雙軌逐字稿，以及你自己發言的文法與用語建議。
-- **繁體中文優先**：介面與摘要以繁體中文為主。
+- **即時草稿與定稿**：先以淡色顯示即時草稿，句子結束後再帶前後文重新翻譯並取代草稿。支援自訂詞彙表與「聽成 A|B」替換規則。
+- **會後整理**：會議模式產出摘要、決議、待辦與結構化紀錄；面試模式另外提供你自己發言的文法與用語建議。報告與 Markdown 匯出會使用介面語言。
+- **API 用量統計**：在本機統計各服務的語音時間與文字量，可自填單價估算費用；Deepgram 可查詢剩餘餘額。數字僅為本機估算，不是官方帳單。
+- **多國介面語言**：繁體中文、簡體中文、English、日本語、한국어、Español。
 
 ## 系統需求
 
