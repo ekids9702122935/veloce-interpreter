@@ -82,12 +82,15 @@ struct AaiMessage {
     transcript: Option<String>,
     speaker_label: Option<String>,
     error: Option<String>,
+    error_code: Option<i64>,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum AaiParsed {
     Event(StreamingAsrEvent),
-    Error(String),
+    /// (error_code, message). The server reports bad credentials as a 101 upgrade followed by an Error message
+    /// (code 1008), not as an HTTP 401, so this must be handled after connecting.
+    Error(i64, String),
     Termination,
     Ignore,
 }
@@ -133,12 +136,21 @@ pub fn parse_message(raw: &str) -> AaiParsed {
             })
         }
         Some("Termination") => AaiParsed::Termination,
-        Some("Error") => AaiParsed::Error(m.error.unwrap_or_else(|| raw.chars().take(200).collect())),
+        Some("Error") => AaiParsed::Error(
+            m.error_code.unwrap_or(0),
+            m.error.unwrap_or_else(|| raw.chars().take(200).collect()),
+        ),
         _ => AaiParsed::Ignore,
     }
 }
 
-async fn connect(api_key: &str, glossary: &str, diarize: bool) -> Result<AaiSocket> {
+fn is_auth_error(code: i64, msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    code == 1008 || m.contains("unauthorized") || m.contains("authorization") || m.contains("invalid api key")
+}
+
+/// `level` 0 = full options, 1 = no keyterms / speaker labels, 2 = server default model.
+async fn connect(api_key: &str, glossary: &str, diarize: bool, level: usize) -> Result<AaiSocket> {
     let terms = keyterms(glossary);
     let attempts: Vec<(Option<&str>, Vec<String>, bool)> = vec![
         (Some(SPEECH_MODEL), terms.clone(), diarize),
@@ -146,7 +158,7 @@ async fn connect(api_key: &str, glossary: &str, diarize: bool) -> Result<AaiSock
         (None, Vec::new(), false),
     ];
     let mut last_err = String::new();
-    for (idx, (model, t, spk)) in attempts.iter().enumerate() {
+    for (idx, (model, t, spk)) in attempts.iter().enumerate().skip(level.min(2)) {
         let mut req = build_url(*model, t, *spk).into_client_request()?;
         req.headers_mut()
             .insert("Authorization", HeaderValue::from_str(api_key.trim())?);
@@ -193,9 +205,11 @@ pub async fn spawn_assemblyai_stream(
 ) -> Result<()> {
     let mut ever_connected = false;
     let mut backoff_ms: u64 = 500;
+    let mut level: usize = 0;
+    let mut short_sessions: u32 = 0;
     let mut pending: Vec<u8> = Vec::with_capacity(MAX_SEND_BYTES);
     loop {
-        let ws = match connect(&api_key, &glossary, diarize).await {
+        let ws = match connect(&api_key, &glossary, diarize, level).await {
             Ok(ws) => ws,
             Err(e) => {
                 if !ever_connected {
@@ -212,7 +226,9 @@ pub async fn spawn_assemblyai_stream(
         };
         ever_connected = true;
         backoff_ms = 500;
-        tracing::info!("AssemblyAI streaming session connected");
+        tracing::info!("AssemblyAI streaming session connected (options level {level})");
+        let session_started = tokio::time::Instant::now();
+        let mut fatal: Option<anyhow::Error> = None;
         let (mut write, mut read) = ws.split();
         let mut flush_tick = tokio::time::interval(std::time::Duration::from_millis(100));
         let mut input_closed = false;
@@ -250,8 +266,15 @@ pub async fn spawn_assemblyai_stream(
                     match msg {
                         Some(Ok(Message::Text(txt))) => match parse_message(&txt) {
                             AaiParsed::Event(ev) => { let _ = out_tx.send(ev); }
-                            AaiParsed::Error(e) => {
-                                tracing::warn!("AssemblyAI error: {e}");
+                            AaiParsed::Error(code, e) => {
+                                tracing::warn!("AssemblyAI error {code}: {e}");
+                                if is_auth_error(code, &e) {
+                                    fatal = Some(anyhow!("AssemblyAI 拒絕此 API Key，請確認金鑰是否正確（{e}）"));
+                                } else if level < 2 {
+                                    // Most likely an option the account/model does not accept: retry with simpler ones.
+                                    level += 1;
+                                }
+                                break;
                             }
                             AaiParsed::Termination => break,
                             AaiParsed::Ignore => {}
@@ -263,6 +286,19 @@ pub async fn spawn_assemblyai_stream(
             }
         }
 
+        if let Some(e) = fatal {
+            return Err(e);
+        }
+        if session_started.elapsed() < std::time::Duration::from_secs(3) {
+            short_sessions += 1;
+            if short_sessions >= 6 {
+                return Err(anyhow!("AssemblyAI 連線一直被中斷，請檢查網路或帳號額度"));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+            backoff_ms = (backoff_ms * 2).min(8_000);
+        } else {
+            short_sessions = 0;
+        }
         if input_closed {
             // Ask for the final turn and keep reading until Termination so the last sentence is not discarded.
             let _ = write.send(Message::Text("{\"type\":\"Terminate\"}".into())).await;
@@ -323,12 +359,22 @@ mod tests {
         assert_eq!(parse_message(r#"{"type":"Termination"}"#), AaiParsed::Termination);
         assert_eq!(
             parse_message(r#"{"type":"Error","error":"bad"}"#),
-            AaiParsed::Error("bad".into())
+            AaiParsed::Error(0, "bad".into())
         );
         assert_eq!(
             parse_message(r#"{"type":"Turn","end_of_turn":true,"turn_is_formatted":true,"transcript":"  "}"#),
             AaiParsed::Ignore
         );
+    }
+
+    #[test]
+    fn test_auth_error_detection() {
+        let raw = r#"{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Missing Authorization header"}"#;
+        match parse_message(raw) {
+            AaiParsed::Error(code, msg) => assert!(is_auth_error(code, &msg)),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(!is_auth_error(3005, "Audio too short"));
     }
 
     #[test]
