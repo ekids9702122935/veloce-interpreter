@@ -250,6 +250,47 @@ export const OverlayApp: React.FC = () => {
 
   const isRunning = engineState === 'running';
 
+  // --- Subtitle mode: per-line timing so unfinished lines are never dropped before they are read ---
+  const subSeenRef = useRef(new Map<string, { first: number; finalAt: number | null; text: string }>());
+  const [subTick, setSubTick] = useState(0);
+  const subNow = Date.now();
+  for (const tr0 of transcripts) {
+    const text = tr0.translated || '';
+    let e = subSeenRef.current.get(tr0.id);
+    if (!e) {
+      e = { first: subNow, finalAt: null, text };
+      subSeenRef.current.set(tr0.id, e);
+    }
+    if (e.text !== text) {
+      e.text = text;
+      if (e.finalAt !== null) e.finalAt = subNow; // a revised final restarts its reading time
+    }
+    if (tr0.is_final !== false && e.finalAt === null) e.finalAt = subNow;
+  }
+  const subMinShow = (tr0: (typeof transcripts)[number]) =>
+    Math.min(8000, 2000 + 70 * (tr0.translated || tr0.original || '').length);
+  const subtitleReleased = (tr0: (typeof transcripts)[number]): boolean => {
+    const e = subSeenRef.current.get(tr0.id);
+    if (!e) return false;
+    if (subNow - e.first > PENDING_HOLD_MS) return true; // translation never completed
+    return e.finalAt !== null && subNow - e.finalAt >= subMinShow(tr0);
+  };
+  useEffect(() => {
+    if (overlayMode !== 'subtitle') return;
+    const now = Date.now();
+    let next = Infinity;
+    for (const tr0 of transcripts) {
+      const e = subSeenRef.current.get(tr0.id);
+      if (!e) continue;
+      const due = e.finalAt !== null ? e.finalAt + subMinShow(tr0) : e.first + PENDING_HOLD_MS;
+      if (due > now) next = Math.min(next, due - now);
+    }
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setSubTick((v) => v + 1), next + 30);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcripts, subTick, overlayMode]);
+
   const aiTabs = [
     ...(aiAssistEnabled || replyText ? [{ id: 'live' as const, label: tr('回應') }] : []),
     { id: 'summary' as const, label: tr('重點') },
@@ -334,14 +375,11 @@ export const OverlayApp: React.FC = () => {
 
   // ---------------- Cinema Subtitle Mode (Bottom of Screen) ----------------
   if (overlayMode === 'subtitle') {
-    // Keep the oldest line that is still being translated on screen (plus what follows,
-    // up to 3 lines) so fast speech never pushes an unfinished sentence out of view.
-    const nowTs = Date.now();
-    const pendingIdx = transcripts.findIndex(
-      (t) => t.is_final === false && nowTs - t.timestamp_ms < PENDING_HOLD_MS,
-    );
-    const subStart = pendingIdx >= 0 ? pendingIdx : Math.max(0, transcripts.length - 2);
-    const visibleLines = transcripts.slice(subStart, subStart + 3);
+    // A line leaves the screen only after its final translation has been shown for a readable time;
+    // until then it stays (older lines shift up) so fast speech never hides an unfinished sentence.
+    const heldIdx = transcripts.findIndex((t) => !subtitleReleased(t));
+    const subStart = heldIdx >= 0 ? heldIdx : Math.max(0, transcripts.length - 2);
+    const visibleLines = transcripts.slice(subStart, subStart + 4);
     return (
       <div
         className="flex h-screen w-screen flex-col justify-end bg-transparent px-4 pb-2 select-none"
