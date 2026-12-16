@@ -10,7 +10,7 @@ if (!key) {
 const wanted = {
   '即時語音辨識 (Live)': ['gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-2.0-flash-live-001'],
   '翻譯 (LLM)': ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
-  '語音合成 (TTS)': ['gemini-2.5-flash-preview-tts'],
+  '語音合成 (TTS)': ['gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview'],
 };
 
 const models = [];

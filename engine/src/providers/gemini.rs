@@ -510,6 +510,25 @@ where
     Ok(())
 }
 
+const TTS_FALLBACK_MODELS: [&str; 2] = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"];
+
+/// Remembers which (configured -> working) TTS model name succeeded, so a wrong name costs only one 404.
+static TTS_MODEL_OVERRIDE: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// The model name to use first for `configured` (a previously discovered working replacement, if any).
+pub fn effective_tts_model(configured: &str) -> String {
+    let c = configured.trim();
+    let c = if c.is_empty() { TTS_FALLBACK_MODELS[0] } else { c };
+    if let Ok(g) = TTS_MODEL_OVERRIDE.lock() {
+        if let Some((from, to)) = g.as_ref() {
+            if from == c {
+                return to.clone();
+            }
+        }
+    }
+    c.to_string()
+}
+
 pub async fn synthesize_tts(
     http: &reqwest::Client,
     api_key: &str,
@@ -518,11 +537,45 @@ pub async fn synthesize_tts(
     text: &str,
     target_lang: &str,
 ) -> Result<TtsAudio> {
-    let m = if tts_model.trim().is_empty() {
-        "gemini-2.5-flash-preview-tts"
-    } else {
-        tts_model.trim()
+    let configured = {
+        let t = tts_model.trim();
+        if t.is_empty() { TTS_FALLBACK_MODELS[0] } else { t }
     };
+    let first = effective_tts_model(configured);
+    let mut candidates = vec![first];
+    for f in TTS_FALLBACK_MODELS {
+        if !candidates.iter().any(|c| c == f) {
+            candidates.push(f.to_string());
+        }
+    }
+    let mut last_err = anyhow!("Gemini TTS: no model available");
+    for m in candidates {
+        match synthesize_tts_with(http, api_key, &m, voice, text, target_lang).await {
+            Ok(a) => {
+                if m != configured {
+                    tracing::warn!("Gemini TTS model '{configured}' unavailable; using '{m}'");
+                    if let Ok(mut g) = TTS_MODEL_OVERRIDE.lock() {
+                        *g = Some((configured.to_string(), m));
+                    }
+                }
+                return Ok(a);
+            }
+            // Wrong/retired model name: try the next known-good one. Anything else is final.
+            Err(e) if e.to_string().contains("HTTP 404") => last_err = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last_err)
+}
+
+async fn synthesize_tts_with(
+    http: &reqwest::Client,
+    api_key: &str,
+    m: &str,
+    voice: &str,
+    text: &str,
+    target_lang: &str,
+) -> Result<TtsAudio> {
     let v = if voice.trim().is_empty() {
         "Kore"
     } else {

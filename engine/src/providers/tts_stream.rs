@@ -260,11 +260,7 @@ async fn stream_gemini(
     if cfg.gemini_api_key.trim().is_empty() {
         return Err(anyhow!("Gemini API key is not configured"));
     }
-    let model = if cfg.gemini_tts_model.trim().is_empty() {
-        "gemini-2.5-flash-preview-tts"
-    } else {
-        cfg.gemini_tts_model.trim()
-    };
+    let model = crate::providers::gemini::effective_tts_model(&cfg.gemini_tts_model);
     let voice = if cfg.gemini_voice.trim().is_empty() {
         "Kore"
     } else {
