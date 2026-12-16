@@ -414,8 +414,11 @@ async fn handle_command(cmd: ClientCommand, state: Arc<AppState>) {
                 }
             });
         }
-        ClientCommand::SpeakTest { direction, text } => {
-            let cfg = state.config.read().await.clone();
+        ClientCommand::SpeakTest { direction, text, provider } => {
+            let mut cfg = state.config.read().await.clone();
+            if let Some(p) = provider.filter(|p| !p.trim().is_empty()) {
+                cfg.tts_provider = p;
+            }
             let http = state.http.clone();
             let events = state.events_tx.clone();
             let outgoing = direction == "outgoing";

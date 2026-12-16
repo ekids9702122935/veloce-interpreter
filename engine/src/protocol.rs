@@ -351,6 +351,9 @@ pub enum ClientCommand {
     SpeakTest {
         direction: String, // "incoming" (headphones) | "outgoing" (virtual mic)
         text: String,
+        /// Preview with this TTS provider instead of the configured one (e.g. "gemini").
+        #[serde(default)]
+        provider: Option<String>,
     },
     /// Interrupt: drop everything queued for the virtual mic and the headphones.
     ClearDubbing,

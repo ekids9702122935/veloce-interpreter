@@ -140,7 +140,7 @@ interface AppState {
   triggerAsk: (question: string) => Promise<void>;
   triggerCopilot: (customQuestion?: string) => Promise<void>;
   testProvider: (provider: string) => void;
-  speakTest: (direction: 'incoming' | 'outgoing', text: string) => void;
+  speakTest: (direction: 'incoming' | 'outgoing', text: string, provider?: string) => void;
   clearDubbing: () => void;
   startVoiceRecord: () => void;
   cancelVoiceRecord: () => void;
@@ -882,12 +882,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     }, 20_000);
   },
 
-  speakTest: (direction, text) => {
+  speakTest: (direction, text, provider) => {
     const cfg = get().config;
     if (cfg) {
       sendWs({ type: 'update_config', config: cfg });
     }
-    sendWs({ type: 'speak_test', direction, text });
+    sendWs({ type: 'speak_test', direction, text, provider });
   },
 
   startVoiceRecord: () => {

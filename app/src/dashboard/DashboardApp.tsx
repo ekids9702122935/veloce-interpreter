@@ -22,7 +22,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { UsagePanel } from './UsagePanel';
 import { HomePanel } from './HomePanel';
-import { DubbingPanel } from './DubbingPanel';
+import { DubbingPanel, sampleSentence } from './DubbingPanel';
 import {
   getSpeakerStyle,
   INPUT_LANGUAGE_OPTIONS,
@@ -400,7 +400,20 @@ export const DashboardApp: React.FC = () => {
                     <option value="Puck">{tr('Puck (自然男聲)')}</option>
                     <option value="Charon">{tr('Charon (沉穩男聲)')}</option>
                     <option value="Aoede">{tr('Aoede (商務女聲)')}</option>
+                    <option value="Zephyr">Zephyr</option>
+                    <option value="Fenrir">Fenrir</option>
+                    <option value="Leda">Leda</option>
+                    <option value="Orus">Orus</option>
+                    <option value="Sulafat">Sulafat</option>
                   </select>
+                  <button
+                    onClick={() =>
+                      speakTest('incoming', sampleSentence(config.target_lang), 'gemini')
+                    }
+                    className="mt-2 rounded-xl bg-violet-600/80 px-3 py-1.5 text-xs font-semibold hover:bg-violet-500"
+                  >
+                    {tr('試聽這個聲線（耳機）')}
+                  </button>
                 </div>
               </div>
 

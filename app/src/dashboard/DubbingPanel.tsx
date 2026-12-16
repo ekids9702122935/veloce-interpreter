@@ -45,7 +45,7 @@ function Step({
   );
 }
 
-function sampleSentence(lang: string): string {
+export function sampleSentence(lang: string): string {
   const l = lang.toLowerCase();
   if (l.startsWith('zh')) return '大家好，這是 Veloce 語音翻譯測試。';
   if (l.startsWith('ja')) return 'みなさん、こんにちは。これは Veloce の音声翻訳テストです。';
