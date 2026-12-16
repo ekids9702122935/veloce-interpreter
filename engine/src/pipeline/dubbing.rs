@@ -345,12 +345,14 @@ async fn run_job(
     let mut last_error: Option<String> = None;
     let mut total_audio = false;
 
-    'clauses: for clause in split_clauses(&job.text) {
+    for clause in split_clauses(&job.text) {
         if job.generation != generation.load(Ordering::SeqCst) {
             return;
         }
         let mut clause_ok = false;
-        for provider in &chain {
+        // Each provider gets two attempts, so one empty/flaky reply does not silently drop a sentence.
+        let attempts: Vec<&String> = chain.iter().flat_map(|p| [p, p]).collect();
+        for provider in attempts {
             let started = Instant::now();
             let mut got_audio = false;
             let mut main_rs: Option<StreamResampler> = None;
@@ -430,7 +432,8 @@ async fn run_job(
             }
         }
         if !clause_ok {
-            break 'clauses;
+            tracing::warn!("{direction} dubbing skipped a clause after all providers failed: {clause}");
+            status(events, direction, "error", Some(format!("Could not voice: {clause}")));
         }
     }
 

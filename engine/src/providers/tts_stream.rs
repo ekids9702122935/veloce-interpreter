@@ -104,6 +104,34 @@ async fn pump_raw_pcm(
     Ok(())
 }
 
+async fn gemini_whole(
+    http: &reqwest::Client,
+    cfg: &EngineConfig,
+    text: &str,
+    lang: &str,
+    first_audio_timeout: Duration,
+    on_chunk: ChunkFn<'_>,
+) -> Result<()> {
+    let audio = tokio::time::timeout(
+        first_audio_timeout.max(Duration::from_secs(8)),
+        crate::providers::gemini::synthesize_tts(
+            http,
+            &cfg.gemini_api_key,
+            &cfg.gemini_tts_model,
+            &cfg.gemini_voice,
+            text,
+            lang,
+        ),
+    )
+    .await
+    .map_err(|_| anyhow!("Gemini TTS timed out"))??;
+    if audio.pcm16.is_empty() {
+        return Err(anyhow!("TTS returned no audio"));
+    }
+    on_chunk(&audio.pcm16, audio.sample_rate);
+    Ok(())
+}
+
 async fn send_with_timeout(
     req: reqwest::RequestBuilder,
     timeout: Duration,
@@ -287,24 +315,7 @@ async fn stream_gemini(
         Err(e) if e.to_string().contains("HTTP 4") => {
             // This model may not offer streaming; fall back to one whole-sentence request.
             tracing::debug!("Gemini streaming TTS unavailable ({e}); using non-streaming request");
-            let audio = tokio::time::timeout(
-                first_audio_timeout.max(Duration::from_secs(8)),
-                crate::providers::gemini::synthesize_tts(
-                    http,
-                    &cfg.gemini_api_key,
-                    &cfg.gemini_tts_model,
-                    &cfg.gemini_voice,
-                    text,
-                    lang,
-                ),
-            )
-            .await
-            .map_err(|_| anyhow!("Gemini TTS timed out"))??;
-            if audio.pcm16.is_empty() {
-                return Err(anyhow!("TTS returned no audio"));
-            }
-            on_chunk(&audio.pcm16, audio.sample_rate);
-            return Ok(());
+            return gemini_whole(http, cfg, text, lang, first_audio_timeout, on_chunk).await;
         }
         Err(e) => return Err(e),
     };
@@ -338,7 +349,9 @@ async fn stream_gemini(
         }
     }
     if !got_audio {
-        return Err(anyhow!("TTS returned no audio"));
+        // The model sometimes answers a stream with text only; a whole-sentence request usually works.
+        tracing::debug!("Gemini streaming returned no audio; retrying as a whole-sentence request");
+        return gemini_whole(http, cfg, text, lang, first_audio_timeout, on_chunk).await;
     }
     Ok(())
 }

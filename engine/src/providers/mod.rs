@@ -831,7 +831,7 @@ pub fn extract_glossary_terms(text: &str) -> Vec<String> {
         let upper_count = tok.chars().filter(|c| c.is_ascii_uppercase()).count();
         let has_digit = tok.chars().any(|c| c.is_ascii_digit());
         let is_acronym = upper_count >= 2 && tok.len() <= 10;
-        let is_camel_or_tech = upper_count >= 1 && (tok[1..].chars().any(|c| c.is_ascii_uppercase()) || has_digit);
+        let is_camel_or_tech = upper_count >= 1 && (tok.chars().skip(1).any(|c| c.is_ascii_uppercase()) || has_digit);
         let is_mid_sentence_proper = idx > 0
             && tok.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false)
             && tok.len() >= 4
@@ -1212,6 +1212,11 @@ pub async fn refine_coherent_merge(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn glossary_extraction_survives_cjk_tokens() {
+        let _ = extract_glossary_terms("你好 世界 Hello 你的API 測試Veloce");
+    }
+
     use super::*;
 
     #[test]
